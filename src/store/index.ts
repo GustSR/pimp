@@ -40,6 +40,10 @@ interface AppStore {
   // Error state
   error: string | null;
   setError: (error: string | null) => void;
+
+  // Tradução na tela (só vale se a IA estiver configurada)
+  showTranslation: boolean;
+  setShowTranslation: (show: boolean) => void;
 }
 
 const defaultSettings: AppSettings = {
@@ -97,6 +101,9 @@ export const useAppStore = create<AppStore>()(
 
     error: null,
     setError: (error) => set({ error }),
+
+    showTranslation: false,
+    setShowTranslation: (show) => set({ showTranslation: show }),
   }))
 );
 

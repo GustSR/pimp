@@ -307,6 +307,9 @@ impl SyncEngine {
         let lyrics_client = self.lyrics_client.clone();
         let state = self.state.clone();
         let app_handle = self.app_handle.clone();
+        let state_for_tr = self.state.clone();
+        let cache_for_tr = self.cache.clone();
+        let app_for_tr = self.app_handle.clone();
 
         tauri::async_runtime::spawn(async move {
             let lyrics = match lookup_lyrics(&cache, &lyrics_client, &artist, &title).await {
@@ -329,6 +332,7 @@ impl SyncEngine {
             drop(state);
 
             emit_app_event(app_handle.as_ref(), "lyrics_found", &lyrics);
+            spawn_translation(state_for_tr, cache_for_tr, app_for_tr);
         });
     }
 
@@ -351,6 +355,11 @@ impl SyncEngine {
 
         // If after all blocks, show last block
         (blocks.len() - 1) as i32
+    }
+
+    /// Dispara a tradução da faixa atual (usado quando o usuário liga a opção no meio da música).
+    pub fn start_translation(&self) {
+        spawn_translation(self.state.clone(), self.cache.clone(), self.app_handle.clone());
     }
 
     pub async fn set_user_scrolled(&self, scrolled: bool) {
@@ -400,4 +409,74 @@ fn emit_app_event<T: serde::Serialize + Clone>(app_handle: Option<&AppHandle>, e
     } else {
         warn!("❌ No app handle available to emit event '{}'", event);
     }
+}
+
+/// Traduz a letra da faixa atual em segundo plano, se a IA estiver ligada e configurada.
+/// A tradução vai junto da letra (estado e cache), então não é refeita nas próximas vezes.
+pub fn spawn_translation(
+    state: Arc<tokio::sync::RwLock<SyncEngineState>>,
+    cache: Arc<CacheManager>,
+    app_handle: Option<AppHandle>,
+) {
+    let cfg = match AppConfig::load() {
+        Ok(c) => c.translation,
+        Err(_) => return,
+    };
+    if !cfg.enabled || !cfg.is_configured() {
+        return;
+    }
+
+    tauri::async_runtime::spawn(async move {
+        let (track_id, artist, title, lines) = {
+            let s = state.read().await;
+            let (Some(track), Some(lyrics)) = (s.current_track.as_ref(), s.lyrics.as_ref()) else {
+                return;
+            };
+            let already = lyrics
+                .translation
+                .as_ref()
+                .map(|t| t.lines.len() == lyrics.blocks.len())
+                .unwrap_or(false);
+            if already {
+                return;
+            }
+            (
+                track.id.clone(),
+                track.artist.clone(),
+                track.name.clone(),
+                lyrics.blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>(),
+            )
+        };
+
+        let client = reqwest::Client::new();
+        let translated = match crate::translation::translate_lines(&client, &cfg, &lines).await {
+            Ok(v) => v,
+            Err(e) => {
+                warn!("Tradução não feita para {} - {}: {}", artist, title, e);
+                return;
+            }
+        };
+
+        let updated = {
+            let mut s = state.write().await;
+            // Só aplica se a faixa ainda for a mesma
+            if s.current_track.as_ref().map(|t| t.id.as_str()) != Some(track_id.as_str()) {
+                return;
+            }
+            let Some(lyrics) = s.lyrics.as_mut() else {
+                return;
+            };
+            lyrics.translation = Some(crate::types::Translation {
+                lang: "pt-BR".to_string(),
+                lines: translated,
+            });
+            lyrics.clone()
+        };
+
+        if let Err(e) = cache.store_lyrics(&artist, &title, updated.clone()).await {
+            warn!("Falha ao salvar tradução no cache: {}", e);
+        }
+        emit_app_event(app_handle.as_ref(), "lyrics_found", &updated);
+        info!("Letra traduzida para {} - {}", artist, title);
+    });
 }

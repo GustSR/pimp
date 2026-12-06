@@ -2,7 +2,7 @@
 id: traducao-letra-planejamento
 titulo: Planejamento: tradução da letra (Google Translate ou IA)
 tipo: plano
-status: planejado, não implementado (2026-12-06)
+status: implementado com provedor compatível com OpenAI; falta teste com chave real (2026-12-06)
 data: 2026-12-06
 tags: [traducao, planejamento, google, ia, cache, configuracao, multiplataforma]
 ---

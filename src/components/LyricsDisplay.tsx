@@ -12,6 +12,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
   const syncState = useAppStore(selectSyncState);
   const progress = useAppStore(selectProgress);
   const isConnected = useAppStore(selectIsConnected);
+  const showTranslation = useAppStore((s) => s.showTranslation);
 
   // LOG AGRESSIVO PARA DEBUG
   console.log('🔍 LyricsDisplay RENDER:', {
@@ -105,6 +106,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
     };
   }, [lyrics, currentBlockIndex, manualScrollOffset]);
 
+  // Linha traduzida da posição atual (mesmo índice da linha original)
+  const translatedCurrent = (() => {
+    if (!showTranslation || !lyrics?.translation?.lines?.length) return '';
+    const index = Math.max(0, currentBlockIndex + manualScrollOffset);
+    return lyrics.translation.lines[index] ?? '';
+  })();
+
   // SEMPRE renderizar - NUNCA retornar null
   const hasLyrics = lyrics && lyrics.blocks && lyrics.blocks.length > 0;
   
@@ -179,6 +187,19 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
         userSelect: 'none',
                 overflow: 'visible',
       }}>{displayContent.current || 'SEM LETRA'}</div>
+      {translatedCurrent && (
+        <div style={{
+          color: '#ddd',
+          opacity: 0.8,
+          fontSize: 'calc(18px * var(--lyrics-scale, 1))',
+          width: '100vw',
+          textAlign: 'center',
+          textShadow: '2px 2px 8px #000',
+          lineHeight: 1.25,
+          pointerEvents: 'none',
+          userSelect: 'none',
+        }}>{translatedCurrent}</div>
+      )}
       <div style={{
         color: '#bbb',
         fontSize: 'calc(28px * var(--lyrics-scale, 1))',

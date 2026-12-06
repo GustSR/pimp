@@ -10,6 +10,10 @@ export interface ContextMenuChoice {
 
 export interface ContextMenuItem {
   label: string;
+  /** Mostra ✓ na frente (opção ligada) */
+  checked?: boolean;
+  /** Não pode ser usada agora (ex.: tradução sem IA configurada) */
+  disabled?: boolean;
   /** Ação direta ao clicar */
   onSelect?: () => void;
   /** Se existir, o item abre uma cascata com essas opções */
@@ -111,13 +115,16 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
           <button
             key={item.label}
             role="menuitem"
+            aria-checked={item.checked ?? undefined}
             className="cm-item"
+            disabled={item.disabled}
             onClick={() => {
               item.onSelect?.();
               onClose();
             }}
           >
-            {item.label}
+            {item.checked !== undefined && <span className="cm-check">{item.checked ? '✓' : ''}</span>}
+            <span>{item.label}</span>
           </button>
         );
       })}

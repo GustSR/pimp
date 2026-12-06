@@ -1,0 +1,117 @@
+// translation.rs - Tradução das linhas da letra por um provedor compatível com a API da OpenAI.
+//
+// Só o texto das linhas é enviado (com índice implícito pela ordem). Nunca título, artista ou IDs.
+
+use crate::config::TranslationConfig;
+use crate::types::{AppError, Result};
+use serde_json::json;
+use std::time::Duration;
+
+/// Linhas por requisição: mantém a resposta curta e fácil de validar.
+const CHUNK: usize = 60;
+const TARGET_LANG: &str = "português do Brasil";
+
+const SYSTEM_PROMPT: &str = "Você traduz letras de músicas para português do Brasil. \
+Receba um array JSON de strings (uma por linha da letra) e responda somente com um array JSON de strings, \
+com o mesmo número de itens e na mesma ordem. Linha vazia ou instrumental vira string vazia. \
+Não escreva nenhum texto fora do array.";
+
+fn config_error(msg: impl Into<String>) -> AppError {
+    AppError::Config(msg.into())
+}
+
+/// Traduz as linhas, em blocos. Falha se o provedor não responder no formato esperado.
+pub async fn translate_lines(client: &reqwest::Client, cfg: &TranslationConfig, lines: &[String]) -> Result<Vec<String>> {
+    if !cfg.is_configured() {
+        return Err(config_error("Configure a IA antes de traduzir"));
+    }
+    let mut out = Vec::with_capacity(lines.len());
+    for chunk in lines.chunks(CHUNK) {
+        out.extend(translate_chunk(client, cfg, chunk).await?);
+    }
+    Ok(out)
+}
+
+async fn translate_chunk(client: &reqwest::Client, cfg: &TranslationConfig, chunk: &[String]) -> Result<Vec<String>> {
+    let url = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
+    let input = serde_json::to_string(chunk).map_err(|e| config_error(e.to_string()))?;
+    let body = json!({
+        "model": cfg.model,
+        "temperature": 0.2,
+        "messages": [
+            { "role": "system", "content": format!("{} Idioma de destino: {}.", SYSTEM_PROMPT, TARGET_LANG) },
+            { "role": "user", "content": input }
+        ]
+    });
+
+    let response = client
+        .post(&url)
+        .bearer_auth(cfg.api_key.trim())
+        .json(&body)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|e| config_error(format!("Falha de rede na tradução: {}", e)))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        // Só o código: o corpo pode ecoar a chave ou o texto enviado
+        return Err(config_error(format!("Provedor de IA respondeu {}", status.as_u16())));
+    }
+
+    let value: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| config_error(format!("Resposta inválida do provedor: {}", e)))?;
+    let content = value["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or_else(|| config_error("Resposta do provedor sem texto"))?;
+
+    parse_lines(content, chunk.len())
+}
+
+/// Extrai o array JSON da resposta e confere o tamanho.
+pub fn parse_lines(content: &str, expected: usize) -> Result<Vec<String>> {
+    let start = content.find('[').ok_or_else(|| config_error("Tradução sem array JSON"))?;
+    let end = content.rfind(']').ok_or_else(|| config_error("Tradução sem array JSON"))?;
+    if end < start {
+        return Err(config_error("Tradução sem array JSON"));
+    }
+    let lines: Vec<String> = serde_json::from_str(&content[start..=end])
+        .map_err(|e| config_error(format!("Tradução fora do formato: {}", e)))?;
+    if lines.len() != expected {
+        return Err(config_error(format!(
+            "Tradução com {} linhas, esperado {}",
+            lines.len(),
+            expected
+        )));
+    }
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_lines;
+
+    #[test]
+    fn aceita_array_puro() {
+        let v = parse_lines(r#"["oi", "tchau"]"#, 2).unwrap();
+        assert_eq!(v, vec!["oi", "tchau"]);
+    }
+
+    #[test]
+    fn aceita_array_com_texto_em_volta() {
+        let v = parse_lines("Aqui está:\n[\"a\", \"\"]\n", 2).unwrap();
+        assert_eq!(v, vec!["a", ""]);
+    }
+
+    #[test]
+    fn recusa_numero_de_linhas_diferente() {
+        assert!(parse_lines(r#"["só uma"]"#, 2).is_err());
+    }
+
+    #[test]
+    fn recusa_resposta_sem_array() {
+        assert!(parse_lines("desculpe, não consigo", 1).is_err());
+    }
+}

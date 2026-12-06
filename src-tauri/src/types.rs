@@ -41,6 +41,15 @@ pub struct LyricsData {
     pub quality: LyricsQuality,
     pub confidence: f32,
     pub cached_at: DateTime<Utc>,
+    /// Tradução linha a linha (mesmo índice de `blocks`). Ausente até a IA traduzir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<Translation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Translation {
+    pub lang: String,
+    pub lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 // Janela principal: letra flutuante. Configurações e ajuda abrem em janelas próprias.
 
 import { useCallback, useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { LyricsDisplay } from './components/LyricsDisplay';
 import { ContextMenu } from './components/ContextMenu';
 import { useTauriEvents, useKeyboardShortcuts } from './hooks/useTauri';
@@ -19,6 +20,24 @@ function App() {
   const error = useAppStore(selectError);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [preset, setPreset] = useState<PresetKey>('medio');
+  const [translation, setTranslation] = useState({ enabled: false, configured: false });
+  const setShowTranslation = useAppStore((s) => s.setShowTranslation);
+
+  // Estado da tradução: liga/desliga e se a IA está configurada
+  const refreshTranslation = useCallback(() => {
+    Promise.resolve()
+      .then(() => invoke<{ enabled: boolean; configured: boolean }>('get_translation_config'))
+      .then((cfg) => {
+        if (!cfg) return;
+        setTranslation({ enabled: cfg.enabled, configured: cfg.configured });
+        setShowTranslation(cfg.enabled && cfg.configured);
+      })
+      .catch(() => undefined);
+  }, [setShowTranslation]);
+
+  useEffect(() => {
+    refreshTranslation();
+  }, [refreshTranslation]);
 
   // Set up event listeners and keyboard shortcuts
   useTauriEvents();
@@ -66,6 +85,7 @@ function App() {
       data-tauri-drag-region
       onContextMenu={(e) => {
         e.preventDefault();
+        refreshTranslation();
         setMenu({ x: e.clientX, y: e.clientY });
       }}
     >
@@ -93,6 +113,18 @@ function App() {
                 checked: preset === key,
                 onSelect: () => choosePreset(key),
               })),
+            },
+            {
+              label: 'Mostrar tradução',
+              checked: translation.enabled,
+              // Sem IA configurada, a opção não pode ser usada
+              disabled: !translation.configured,
+              onSelect: () => {
+                const next = !translation.enabled;
+                invoke('set_translation_enabled', { enabled: next })
+                  .then(() => refreshTranslation())
+                  .catch(() => refreshTranslation());
+              },
             },
             { label: 'Configurações', onSelect: () => openSettingsWindow() },
             { label: 'Sobre e uso', onSelect: () => openHelpWindow() },

@@ -43,6 +43,51 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Tradução por IA (formato padrão da OpenAI)
+  const [aiBase, setAiBase] = useState('https://api.openai.com/v1');
+  const [aiModel, setAiModel] = useState('gpt-4o-mini');
+  const [aiKey, setAiKey] = useState('');
+  const [aiHasKey, setAiHasKey] = useState(false);
+  const [aiMessage, setAiMessage] = useState<Message | null>(null);
+
+  useEffect(() => {
+    invoke<{ base_url: string; model: string; has_key: boolean }>('get_translation_config')
+      .then((cfg) => {
+        if (!cfg) return;
+        setAiBase(cfg.base_url || 'https://api.openai.com/v1');
+        setAiModel(cfg.model || 'gpt-4o-mini');
+        setAiHasKey(!!cfg.has_key);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const saveAi = async () => {
+    setAiMessage(null);
+    try {
+      await invoke('save_translation_config', {
+        baseUrl: aiBase,
+        model: aiModel,
+        apiKey: aiKey || null,
+      });
+      if (aiKey) setAiHasKey(true);
+      setAiKey('');
+      setAiMessage({ kind: 'ok', text: 'IA salva.' });
+    } catch (e) {
+      setAiMessage({ kind: 'error', text: errorText(e) });
+    }
+  };
+
+  const testAi = async () => {
+    setAiMessage({ kind: 'ok', text: 'Testando…' });
+    try {
+      const sample = await invoke<string>('test_translation');
+      setAiMessage({ kind: 'ok', text: `Funcionou: “${sample}”` });
+    } catch (e) {
+      setAiMessage({ kind: 'error', text: errorText(e) });
+    }
+  };
+
   useEffect(() => {
     invoke<AppConfigView>('get_app_config')
       .then((cfg) => {
@@ -167,6 +212,44 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             />
           </label>
         </div>
+
+        <section className="sp-ai">
+          <h3 className="sp-ai-title">Tradução com IA</h3>
+          <p className="sp-ai-hint">
+            Qualquer serviço que siga o padrão da OpenAI. Deixe o endereço padrão para a OpenAI.
+          </p>
+          <div className="sp-row">
+            <label className="sp-field">
+              <span>Endereço</span>
+              <input value={aiBase} onChange={(e) => setAiBase(e.target.value)} spellCheck={false} />
+            </label>
+            <label className="sp-field">
+              <span>Modelo</span>
+              <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} spellCheck={false} />
+            </label>
+          </div>
+          <label className="sp-field">
+            <span>Chave</span>
+            <input
+              type="password"
+              value={aiKey}
+              onChange={(e) => setAiKey(e.target.value)}
+              placeholder={aiHasKey ? '•••••••• salva' : 'Cole a chave da IA'}
+              spellCheck={false}
+            />
+          </label>
+          <div className="sp-ai-actions">
+            <p className={`sp-message ${aiMessage ? `sp-message--${aiMessage.kind}` : ''}`}>
+              {aiMessage?.text ?? 'Sem IA configurada, a tradução fica desligada.'}
+            </p>
+            <button className="sp-btn sp-btn--ghost" onClick={testAi} disabled={!aiHasKey && !aiKey}>
+              Testar
+            </button>
+            <button className="sp-btn sp-btn--primary" onClick={saveAi} disabled={!aiBase.trim() || !aiModel.trim()}>
+              Salvar IA
+            </button>
+          </div>
+        </section>
 
         <details className="sp-guide">
           <summary>Como conseguir o Client ID (passo a passo)</summary>

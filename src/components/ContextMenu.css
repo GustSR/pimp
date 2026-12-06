@@ -119,3 +119,13 @@
   text-align: center;
   white-space: nowrap;
 }
+
+/* Opção que não pode ser usada agora (ex.: tradução sem IA) */
+.cm-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cm-item:disabled:hover {
+  background: transparent;
+}

@@ -295,3 +295,33 @@ html.sub-window #root {
 html.sub-window .sp-overlay {
   border-radius: 0;
 }
+
+/* Seção de tradução por IA */
+.sp-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sp-ai-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sp-ai-hint {
+  color: rgba(245, 245, 247, 0.55);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.sp-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sp-ai-actions .sp-message {
+  flex: 1;
+}

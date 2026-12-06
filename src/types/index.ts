@@ -33,6 +33,8 @@ export interface LyricsData {
   source?: string;
   confidence?: number;
   cached_at?: string;
+  /** Tradução linha a linha (mesmo índice de blocks) */
+  translation?: { lang: string; lines: string[] };
 }
 
 export type LyricsQuality = 'Synced' | 'Unsynced' | 'Instrumental' | 'High' | 'Medium' | 'Low';

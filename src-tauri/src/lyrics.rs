@@ -66,6 +66,7 @@ impl LyricsClient {
                 source: "detected".to_string(),
                 quality: LyricsQuality::Instrumental,
                 confidence: 0.9,
+                translation: None,
                 cached_at: Utc::now(),
             }));
         }
@@ -143,6 +144,7 @@ impl LyricsClient {
                 source: "lrclib".to_string(),
                 quality: LyricsQuality::Instrumental,
                 confidence: 1.0,
+                translation: None,
                 cached_at: Utc::now(),
             }));
         }
@@ -157,6 +159,7 @@ impl LyricsClient {
                         source: "lrclib".to_string(),
                         quality: LyricsQuality::High,
                         confidence: 0.95,
+                        translation: None,
                         cached_at: Utc::now(),
                     }));
                 }
@@ -173,6 +176,7 @@ impl LyricsClient {
                     source: "lrclib".to_string(),
                     quality: LyricsQuality::Low,
                     confidence: 0.7,
+                    translation: None,
                     cached_at: Utc::now(),
                 }));
             }

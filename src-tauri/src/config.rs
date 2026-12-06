@@ -9,6 +9,47 @@ pub struct AppConfig {
     pub spotify: SpotifyConfig,
     pub lyrics: LyricsConfig,
     pub ui: UiConfig,
+    #[serde(default)]
+    pub translation: TranslationConfig,
+}
+
+/// Tradução por IA (formato padrão da OpenAI). Desligada até ter chave configurada.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranslationConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_ai_base_url")]
+    pub base_url: String,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+    #[serde(default)]
+    pub api_key: String,
+}
+
+pub fn default_ai_base_url() -> String {
+    "https://api.openai.com/v1".to_string()
+}
+
+pub fn default_ai_model() -> String {
+    "gpt-4o-mini".to_string()
+}
+
+impl Default for TranslationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: default_ai_base_url(),
+            model: default_ai_model(),
+            api_key: String::new(),
+        }
+    }
+}
+
+impl TranslationConfig {
+    /// Tem endereço, modelo e chave? Sem isso a tradução não pode ser ligada.
+    pub fn is_configured(&self) -> bool {
+        !self.base_url.trim().is_empty() && !self.model.trim().is_empty() && !self.api_key.trim().is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +102,7 @@ impl Default for AppConfig {
                 cache_duration_hours: 24,
                 fallback_sources: vec!["lrclib".to_string()],
             },
+            translation: TranslationConfig::default(),
             ui: UiConfig {
                 font_family: "Segoe UI".to_string(),
                 font_size: 16,

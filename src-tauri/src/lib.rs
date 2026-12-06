@@ -4,6 +4,7 @@ mod sync_engine;
 mod cache;
 mod config;
 mod types;
+mod translation;
 
 use tauri::{Manager, State};
 use std::sync::Arc;
@@ -216,6 +217,82 @@ async fn set_ui_preset(preset: String) -> Result<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+struct TranslationView {
+    enabled: bool,
+    configured: bool,
+    base_url: String,
+    model: String,
+    has_key: bool,
+}
+
+#[tauri::command]
+async fn get_translation_config() -> Result<TranslationView> {
+    let cfg = AppConfig::load().map_err(config_error)?.translation;
+    Ok(TranslationView {
+        enabled: cfg.enabled,
+        configured: cfg.is_configured(),
+        base_url: cfg.base_url.clone(),
+        model: cfg.model.clone(),
+        has_key: !cfg.api_key.trim().is_empty(),
+    })
+}
+
+/// Salva endereço, modelo e (se informada) a chave. Campo vazio de chave mantém a chave atual.
+#[tauri::command]
+async fn save_translation_config(base_url: String, model: String, api_key: Option<String>) -> Result<()> {
+    let base_url = base_url.trim().trim_end_matches('/').to_string();
+    let model = model.trim().to_string();
+    if !base_url.starts_with("https://") && !base_url.starts_with("http://") {
+        return Err(AppError::Config("O endereço precisa começar com https:// (ou http:// para testes locais)".to_string()));
+    }
+    if model.is_empty() {
+        return Err(AppError::Config("Informe o nome do modelo".to_string()));
+    }
+
+    let mut cfg = AppConfig::load().map_err(config_error)?;
+    cfg.translation.base_url = base_url;
+    cfg.translation.model = model;
+    if let Some(key) = api_key {
+        let key = key.trim();
+        if !key.is_empty() {
+            cfg.translation.api_key = key.to_string();
+        }
+    }
+    // Sem IA configurada, a tradução não pode ficar ligada
+    if !cfg.translation.is_configured() {
+        cfg.translation.enabled = false;
+    }
+    cfg.save().map_err(config_error)?;
+    Ok(())
+}
+
+/// Liga ou desliga a tradução. Ligar exige IA configurada.
+#[tauri::command]
+async fn set_translation_enabled(enabled: bool, state: tauri::State<'_, AppState>) -> Result<()> {
+    let mut cfg = AppConfig::load().map_err(config_error)?;
+    if enabled && !cfg.translation.is_configured() {
+        return Err(AppError::Config("Configure a IA antes de ligar a tradução".to_string()));
+    }
+    cfg.translation.enabled = enabled;
+    cfg.save().map_err(config_error)?;
+
+    if enabled {
+        let sync_engine = state.sync_engine.lock().await;
+        sync_engine.start_translation();
+    }
+    Ok(())
+}
+
+/// Testa a IA com uma linha de exemplo. Devolve a tradução para mostrar na tela.
+#[tauri::command]
+async fn test_translation() -> Result<String> {
+    let cfg = AppConfig::load().map_err(config_error)?.translation;
+    let client = reqwest::Client::new();
+    let out = translation::translate_lines(&client, &cfg, &["Hello, how are you?".to_string()]).await?;
+    out.into_iter().next().ok_or_else(|| AppError::Config("Resposta vazia".to_string()))
+}
+
 #[tauri::command]
 async fn start_spotify_login(state: tauri::State<'_, AppState>) -> Result<()> {
     start_login(&state)
@@ -350,7 +427,11 @@ pub fn run() {
             start_spotify_login,
             get_auth_status,
             get_ui_preset,
-            set_ui_preset
+            set_ui_preset,
+            get_translation_config,
+            save_translation_config,
+            set_translation_enabled,
+            test_translation
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
