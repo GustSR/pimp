@@ -8,7 +8,7 @@ interface SubWindowSpec {
   height: number;
 }
 
-const SETTINGS: SubWindowSpec = { label: "settings", title: "LetrasPIP · Configurações", width: 560, height: 600 };
+const SETTINGS: SubWindowSpec = { label: "settings", title: "LetrasPIP · Configurações", width: 560, height: 480 };
 const HELP: SubWindowSpec = { label: 'help', title: 'LetrasPIP · Sobre e uso', width: 380, height: 430 };
 
 /** Abre a janela; se já estiver aberta, só traz para frente. */

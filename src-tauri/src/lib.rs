@@ -284,6 +284,17 @@ async fn set_translation_enabled(enabled: bool, state: tauri::State<'_, AppState
     Ok(())
 }
 
+/// Busca os modelos do endereço informado. Sem chave nova, usa a chave já salva.
+#[tauri::command]
+async fn list_ai_models(base_url: String, api_key: Option<String>) -> Result<Vec<String>> {
+    let key = match api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => k.to_string(),
+        None => AppConfig::load().map_err(config_error)?.translation.api_key,
+    };
+    let client = reqwest::Client::new();
+    translation::list_models(&client, &base_url, &key).await
+}
+
 /// Testa a IA com uma linha de exemplo. Devolve a tradução para mostrar na tela.
 #[tauri::command]
 async fn test_translation() -> Result<String> {
@@ -431,7 +442,8 @@ pub fn run() {
             get_translation_config,
             save_translation_config,
             set_translation_enabled,
-            test_translation
+            test_translation,
+            list_ai_models
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

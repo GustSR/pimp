@@ -32,6 +32,36 @@ pub async fn translate_lines(client: &reqwest::Client, cfg: &TranslationConfig, 
     Ok(out)
 }
 
+/// Lista os modelos do provedor (GET {endpoint}/models, padrão OpenAI). Ordenados e sem repetição.
+pub async fn list_models(client: &reqwest::Client, base_url: &str, api_key: &str) -> Result<Vec<String>> {
+    let url = format!("{}/models", base_url.trim().trim_end_matches('/'));
+    let mut request = client.get(&url).timeout(Duration::from_secs(30));
+    if !api_key.trim().is_empty() {
+        request = request.bearer_auth(api_key.trim());
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|e| config_error(format!("Falha de rede ao buscar modelos: {}", e)))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(config_error(format!("Provedor de IA respondeu {}", status.as_u16())));
+    }
+    let value: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| config_error(format!("Lista de modelos inválida: {}", e)))?;
+    let mut ids: Vec<String> = value["data"]
+        .as_array()
+        .ok_or_else(|| config_error("Lista de modelos sem o campo data"))?
+        .iter()
+        .filter_map(|m| m["id"].as_str().map(|s| s.to_string()))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 async fn translate_chunk(client: &reqwest::Client, cfg: &TranslationConfig, chunk: &[String]) -> Result<Vec<String>> {
     let url = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
     let input = serde_json::to_string(chunk).map_err(|e| config_error(e.to_string()))?;
