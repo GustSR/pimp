@@ -113,10 +113,17 @@ body {
   background: transparent !important;
 }
 
-/* Garantir que todos os elementos tenham background transparente */
-div, span, p, h1, h2, h3, h4, h5, h6 {
+/* Garantir que a letra tenha background transparente.
+   Qualquer superfície opaca (painel, cascata, menu) recebe a classe "surface" e fica fora desta regra. */
+div:not(.surface), span, p, h1, h2, h3, h4, h5, h6 {
   background: transparent !important;
   background-color: transparent !important;
+}
+
+/* Superfície opaca padrão: painel de configurações, menu e cascata de ajuda */
+.surface {
+  background: #1c1c21 !important;
+  background-color: #1c1c21 !important;
 }
 
 /* Remove qualquer scrollbar */

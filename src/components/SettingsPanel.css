@@ -1,0 +1,297 @@
+/* Painel de configuração do Spotify. Sobreposto à janela transparente. */
+
+/* Ocupa a janela inteira, com cantos arredondados */
+.sp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1c1c21;
+  -webkit-app-region: no-drag;
+}
+
+.sp-card {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #f5f5f7;
+  font-size: 12px;
+}
+
+.sp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.sp-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: rgba(245, 245, 247, 0.65);
+  font-size: 11px;
+}
+
+.sp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8e8e93;
+}
+
+.sp-status--ok .sp-dot {
+  background: #1db954;
+  box-shadow: 0 0 6px rgba(29, 185, 84, 0.7);
+}
+
+.sp-status--ok {
+  color: #1db954;
+}
+
+.sp-status--wait .sp-dot {
+  background: #ffd60a;
+  animation: sp-pulse 1.2s ease-in-out infinite;
+}
+
+.sp-close {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  color: rgba(245, 245, 247, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sp-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sp-field > span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: rgba(245, 245, 247, 0.55);
+}
+
+.sp-field input {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  outline: none;
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.07);
+  font: inherit;
+  font-size: 12px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sp-field input::placeholder {
+  color: rgba(245, 245, 247, 0.35);
+}
+
+.sp-field input:focus {
+  border-color: #1db954;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sp-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.sp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.sp-message {
+  flex: 1;
+  min-width: 0;
+  color: rgba(245, 245, 247, 0.55);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.sp-message--ok {
+  color: #1db954;
+}
+
+.sp-message--error {
+  color: #ff6b6b;
+}
+
+.sp-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sp-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.sp-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sp-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sp-btn--primary {
+  color: #0b0b0d;
+  background: #1db954;
+}
+
+.sp-btn--primary:hover:not(:disabled) {
+  background: #1ed760;
+}
+
+.sp-btn--ghost {
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sp-btn--ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Guia passo a passo */
+.sp-guide {
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sp-guide summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1db954;
+  list-style: none;
+}
+
+.sp-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.sp-guide summary::before {
+  content: '▸ ';
+}
+
+.sp-guide[open] summary::before {
+  content: '▾ ';
+}
+
+.sp-guide ol {
+  margin: 8px 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: rgba(245, 245, 247, 0.85);
+  line-height: 1.4;
+  font-size: 11.5px;
+}
+
+.sp-guide code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  user-select: all;
+}
+
+.sp-guide-note {
+  margin-top: 8px;
+  color: rgba(245, 245, 247, 0.6);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sp-guide-link {
+  margin-top: 8px;
+}
+
+@keyframes sp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Botão de engrenagem, aparece ao passar o mouse pela janela */
+.sp-gear {
+  position: fixed;
+  top: 6px;
+  right: 6px;
+  z-index: 40;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  color: rgba(245, 245, 247, 0.8);
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  -webkit-app-region: no-drag;
+}
+
+.app-container:hover .sp-gear {
+  opacity: 1;
+}
+
+
+/* Janelas próprias (configurações e ajuda): fundo sólido até a borda, sem cantos arredondados */
+html.sub-window,
+html.sub-window body,
+html.sub-window #root {
+  background: #1c1c21 !important;
+}
+
+html.sub-window .sp-overlay {
+  border-radius: 0;
+}

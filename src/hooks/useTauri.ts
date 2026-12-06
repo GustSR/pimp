@@ -7,6 +7,16 @@ import { useAppStore } from '../store';
 
 // 🎯 MODO HÍBRIDO - Tenta dados reais, fallback para simulação
 const DEMO_MODE = false; // Sistema híbrido: real → simulação
+
+// Mesma regra de bloco do back: último bloco com start <= pos (antes do primeiro é 0)
+function demoBlockIndexAt(blocks: LyricsData['blocks'], position: number): number {
+  let index = 0;
+  blocks.forEach((block, i) => {
+    if (position >= block.start) index = i;
+  });
+  return index;
+}
+
 // Hook for Tauri commands
 export function useTauriCommands() {
   const { setError, setConnected } = useAppStore();
@@ -446,6 +456,7 @@ export function useTauriEvents() {
               
               // Set sync state for demo
               setSyncState({
+                current_block_index: demoBlockIndexAt(lyrics?.blocks ?? [], simulatedTrack.progress_ms),
                 is_paused: false,
                 global_offset: 0,
                 user_has_scrolled: false

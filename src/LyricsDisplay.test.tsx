@@ -21,6 +21,7 @@ vi.mock('./store', async () => {
           quality: 'Synced',
         },
         syncState: {
+          current_block_index: 1,
           global_offset: 0,
           is_paused: false,
         },
@@ -106,7 +107,7 @@ describe('LyricsDisplay', () => {
             ],
             quality: 'Synced',
           },
-          syncState: { global_offset: 0, is_paused: false },
+          syncState: { current_block_index: 1, global_offset: 0, is_paused: false },
           settings: { 
             fontSize: 24, 
             fontFamily: 'Arial', 
@@ -172,7 +173,7 @@ describe('LyricsDisplay', () => {
             ],
             quality: 'Synced',
           },
-          syncState: { global_offset: 0, is_paused: false },
+          syncState: { current_block_index: 0, global_offset: 0, is_paused: false },
           settings: { 
             fontSize: 24, 
             fontFamily: 'Arial', 
@@ -205,7 +206,7 @@ describe('LyricsDisplay', () => {
             ],
             quality: 'Synced',
           },
-          syncState: { global_offset: 0, is_paused: false },
+          syncState: { current_block_index: 1, global_offset: 0, is_paused: false },
           settings: { 
             fontSize: 24, 
             fontFamily: 'Arial', 
@@ -237,7 +238,8 @@ describe('LyricsDisplay', () => {
             ],
             quality: 'Synced',
           },
-          syncState: { global_offset: 500, is_paused: false }, // +500ms offset
+          // Back já aplicou o offset: progress 500 + 500ms = 1000ms → índice 1
+          syncState: { current_block_index: 1, global_offset: 500, is_paused: false },
           settings: { 
             fontSize: 24, 
             fontFamily: 'Arial', 
@@ -250,8 +252,7 @@ describe('LyricsDisplay', () => {
 
       render(<LyricsDisplay />);
 
-      // Com offset de +500ms, progress 500 + offset 500 = 1000ms
-      // Deve mostrar a segunda linha
+      // O componente mostra o índice recebido do back (que já inclui o offset)
       expect(screen.getByText('Second line')).toBeInTheDocument();
     });
   });

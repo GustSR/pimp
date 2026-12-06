@@ -38,34 +38,19 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
 
   const [manualScrollOffset, setManualScrollOffset] = useState(0);
 
-  // Calculate current block index with offset
+  // A linha atual vem pronta do back (sync_engine.get_state, já com o ajuste aplicado).
+  // O front não recalcula nada: só mostra.
   const currentBlockIndex = useMemo(() => {
     if (!lyrics || !lyrics.blocks || lyrics.blocks.length === 0) {
-      console.log('⚠️ No lyrics blocks available');
       return -1;
     }
-
-    const adjustedProgress = progress + syncState.global_offset;
-    console.log('🎯 Progress calculation:', { progress, global_offset: syncState.global_offset, adjustedProgress });
-
-    for (let i = 0; i < lyrics.blocks.length; i++) {
-      const block = lyrics.blocks[i];
-      if (adjustedProgress >= block.start && adjustedProgress < block.end) {
-        console.log('🎯 Current block:', i, '-', block.text);
-        return i;
-      }
-    }
-    if (adjustedProgress < lyrics.blocks[0].start) {
-      console.log('⏰ Waiting for first lyric at:', lyrics.blocks[0].start, '- SHOWING FIRST LYRIC ANYWAY');
-      return 0; // MUDANÇA: Mostrar primeira letra imediatamente ao invés de -1
-    }
-    console.log('🔚 At end of song');
-    return lyrics.blocks.length - 1;
-  }, [lyrics, progress, syncState.global_offset]);
+    return Math.max(0, syncState.current_block_index);
+  }, [lyrics, syncState.current_block_index]);
 
   // Keyboard shortcuts para scroll manual (já que wheel não funciona com webkit drag)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       if (!lyrics?.blocks.length) return;
 
       let delta = 0;
@@ -152,8 +137,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
       position: 'fixed',
       top: 0,
       left: 0,
-      zIndex: 1000,
-            display: 'flex',
+      // Camada da letra fica abaixo do painel (50) e da cascata (60)
+      zIndex: 1,
+      display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
@@ -165,9 +151,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
     }}>
       <div style={{
         color: '#bbb',
-        fontSize: 28,
+        fontSize: 'calc(28px * var(--lyrics-scale, 1))',
         opacity: 0.44,
-        minHeight: 32,
+        minHeight: 'calc(32px * var(--lyrics-scale, 1))',
         marginBottom: 0,
         width: '100vw',
         textAlign: 'center',
@@ -179,9 +165,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
       }}>{displayContent.previous || ''}</div>
       <div style={{
         color: '#fff',
-        fontSize: 54,
+        fontSize: 'calc(54px * var(--lyrics-scale, 1))',
         fontWeight: 700,
-        minHeight: 54,
+        minHeight: 'calc(54px * var(--lyrics-scale, 1))',
         margin: '10px 0',
         width: '100vw',
         textAlign: 'center',
@@ -195,9 +181,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
       }}>{displayContent.current || 'SEM LETRA'}</div>
       <div style={{
         color: '#bbb',
-        fontSize: 28,
+        fontSize: 'calc(28px * var(--lyrics-scale, 1))',
         opacity: 0.44,
-        minHeight: 32,
+        minHeight: 'calc(32px * var(--lyrics-scale, 1))',
         marginTop: 0,
         width: '100vw',
         textAlign: 'center',
