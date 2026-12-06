@@ -291,7 +291,7 @@ async fn list_ai_models(base_url: String, api_key: Option<String>) -> Result<Vec
         Some(k) => k.to_string(),
         None => AppConfig::load().map_err(config_error)?.translation.api_key,
     };
-    let client = reqwest::Client::new();
+    let client = translation::http_client();
     translation::list_models(&client, &base_url, &key).await
 }
 
@@ -299,7 +299,7 @@ async fn list_ai_models(base_url: String, api_key: Option<String>) -> Result<Vec
 #[tauri::command]
 async fn test_translation() -> Result<String> {
     let cfg = AppConfig::load().map_err(config_error)?.translation;
-    let client = reqwest::Client::new();
+    let client = translation::http_client();
     let out = translation::translate_lines(&client, &cfg, &["Hello, how are you?".to_string()]).await?;
     out.into_iter().next().ok_or_else(|| AppError::Config("Resposta vazia".to_string()))
 }

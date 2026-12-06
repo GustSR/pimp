@@ -448,7 +448,7 @@ pub fn spawn_translation(
             )
         };
 
-        let client = reqwest::Client::new();
+        let client = crate::translation::http_client();
         let translated = match crate::translation::translate_lines(&client, &cfg, &lines).await {
             Ok(v) => v,
             Err(e) => {

@@ -7,6 +7,16 @@ use crate::types::{AppError, Result};
 use serde_json::json;
 use std::time::Duration;
 
+/// Cliente HTTP para provedores de IA. Envia User-Agent: alguns (ex.: CliRelay atrás do Cloudflare)
+/// bloqueiam requisições sem ele (erro 1010).
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent("LetrasPIP/0.1")
+        .timeout(Duration::from_secs(60))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
 /// Linhas por requisição: mantém a resposta curta e fácil de validar.
 const CHUNK: usize = 60;
 const TARGET_LANG: &str = "português do Brasil";
