@@ -1,0 +1,417 @@
+{
+ "base": "LetrasPIP: base de conhecimento local (auditoria, pesquisa de sincronismo, limite da API, varredura de projetos)",
+ "gerado_por": "docs/conhecimento/_ferramentas/gerar.py",
+ "documentos": [
+  {
+   "id": "decisoes-e-estado",
+   "titulo": "Estado atual, decisões pendentes e urgências",
+   "caminho": "00-decisoes-e-estado.md",
+   "tipo": "decisao",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "decisoes",
+    "urgencias",
+    "estado",
+    "prioridades"
+   ]
+  },
+  {
+   "id": "arquitetura-app",
+   "titulo": "Arquitetura do LetrasPIP",
+   "caminho": "01-app/arquitetura.md",
+   "tipo": "referencia",
+   "status": "confirmado",
+   "data": "2026-12-04",
+   "tags": [
+    "arquitetura",
+    "tauri",
+    "react",
+    "rust",
+    "fluxo",
+    "arquivos"
+   ]
+  },
+  {
+   "id": "auditoria-achados",
+   "titulo": "Achados da auditoria (47 consolidados)",
+   "caminho": "02-auditoria/achados.md",
+   "tipo": "achados",
+   "status": "confirmado",
+   "data": "2026-12-04",
+   "tags": [
+    "auditoria",
+    "bugs",
+    "seguranca",
+    "macos",
+    "traducao",
+    "manutencao"
+   ]
+  },
+  {
+   "id": "spotify-autenticacao-redirect",
+   "titulo": "Autenticação (PKCE) e regras de redirect URI",
+   "caminho": "03-spotify-api/autenticacao-e-redirect.md",
+   "tipo": "referencia",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "spotify",
+    "oauth",
+    "pkce",
+    "redirect",
+    "loopback",
+    "token",
+    "login"
+   ]
+  },
+  {
+   "id": "spotify-endpoints-e-tempo",
+   "titulo": "Endpoints da Web API e como o tempo da música funciona",
+   "caminho": "03-spotify-api/endpoints-e-tempo.md",
+   "tipo": "referencia",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "spotify",
+    "web-api",
+    "endpoints",
+    "posicao",
+    "progress_ms",
+    "timestamp",
+    "webhook",
+    "sdk"
+   ]
+  },
+  {
+   "id": "spotify-limites-cotas-polling",
+   "titulo": "Limites, cotas e frequência de polling da Web API",
+   "caminho": "03-spotify-api/limites-cotas-e-polling.md",
+   "tipo": "referencia",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "spotify",
+    "limite",
+    "cota",
+    "rate-limit",
+    "quota",
+    "429",
+    "retry-after",
+    "polling",
+    "orcamento"
+   ]
+  },
+  {
+   "id": "spotify-mudancas-2025-2026",
+   "titulo": "Mudanças da Web API e do acesso para desenvolvedores (2024 a 2026)",
+   "caminho": "03-spotify-api/mudancas-2025-2026.md",
+   "tipo": "cronologia",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "spotify",
+    "mudancas",
+    "cronologia",
+    "restricoes",
+    "endpoints",
+    "cota",
+    "dev-mode"
+   ]
+  },
+  {
+   "id": "juridico-casos-e-historico",
+   "titulo": "Casos públicos envolvendo letras, conectores e clientes do Spotify",
+   "caminho": "04-politica-e-juridico/casos-e-historico.md",
+   "tipo": "caso-juridico",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "juridico",
+    "dmca",
+    "musixmatch",
+    "carta",
+    "spicetify",
+    "notificacoes",
+    "historico"
+   ]
+  },
+  {
+   "id": "direito-autoral-brasil",
+   "titulo": "Lei 9.610/1998 aplicada a letras e traduções (leitura textual)",
+   "caminho": "04-politica-e-juridico/direito-autoral-brasil.md",
+   "tipo": "juridico",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "direito-autoral",
+    "lei-9610",
+    "traducao",
+    "letra",
+    "obra-derivada",
+    "brasil"
+   ]
+  },
+  {
+   "id": "politica-spotify",
+   "titulo": "O que a Spotify proíbe e permite (regras e citações)",
+   "caminho": "04-politica-e-juridico/politica-da-spotify.md",
+   "tipo": "politica",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "politica",
+    "termos",
+    "sincronizacao",
+    "letras",
+    "engenharia-reversa",
+    "diretrizes",
+    "compliance"
+   ]
+  },
+  {
+   "id": "itens-pesquisa-sincronia",
+   "titulo": "Itens da pesquisa de sincronismo, letra e tradução (gerado)",
+   "caminho": "05-letras-e-traducao/itens-pesquisa-sincronia.md",
+   "tipo": "catalogo",
+   "status": "parcial",
+   "data": "2026-12-04",
+   "tags": [
+    "letras",
+    "traducao",
+    "spotify",
+    "sincronia",
+    "lrclib",
+    "azure",
+    "google",
+    "deepl"
+   ]
+  },
+  {
+   "id": "letras-provedores",
+   "titulo": "Provedores de letra (sincronizada e não sincronizada)",
+   "caminho": "05-letras-e-traducao/letras.md",
+   "tipo": "referencia",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "letras",
+    "lrclib",
+    "musixmatch",
+    "lrc",
+    "provedores",
+    "licenca",
+    "custo"
+   ]
+  },
+  {
+   "id": "traducao-provedores",
+   "titulo": "Provedores de tradução: franquias, dados enviados e riscos",
+   "caminho": "05-letras-e-traducao/traducao.md",
+   "tipo": "referencia",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "traducao",
+    "azure",
+    "google",
+    "deepl",
+    "gemini",
+    "gemma",
+    "ollama",
+    "apple",
+    "custo",
+    "privacidade"
+   ]
+  },
+  {
+   "id": "sincronia-estrategias-e-riscos",
+   "titulo": "Estratégias para obter a posição da música, com riscos",
+   "caminho": "06-sincronia/estrategias-e-riscos.md",
+   "tipo": "estrategia",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "sincronia",
+    "smtc",
+    "applescript",
+    "mediaremote",
+    "spicetify",
+    "web-api",
+    "soloist",
+    "riscos"
+   ]
+  },
+  {
+   "id": "sincronia-modelo-matematico",
+   "titulo": "Modelo matemático do erro de sincronia (simulação)",
+   "caminho": "06-sincronia/modelo-matematico.md",
+   "tipo": "modelo",
+   "status": "estimativa",
+   "data": "2026-12-05",
+   "tags": [
+    "sincronia",
+    "simulacao",
+    "erro",
+    "interpolacao",
+    "polling",
+    "latencia",
+    "atraso",
+    "linhas"
+   ]
+  },
+  {
+   "id": "catalogo-projetos",
+   "titulo": "Catálogo de projetos e recursos (gerado)",
+   "caminho": "07-projetos-existentes/catalogo.md",
+   "tipo": "catalogo",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "projetos",
+    "catalogo",
+    "spotify",
+    "letras",
+    "windows",
+    "macos",
+    "spicetify"
+   ]
+  },
+  {
+   "id": "projetos-licoes",
+   "titulo": "Lições de projetos existentes (sincronia, tradução, janela, manutenção)",
+   "caminho": "07-projetos-existentes/licoes.md",
+   "tipo": "licoes",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "licoes",
+    "sincronia",
+    "interpolacao",
+    "troca-de-faixa",
+    "traducao",
+    "janela",
+    "manutencao"
+   ]
+  },
+  {
+   "id": "projetos-principais",
+   "titulo": "Projetos parecidos que valem estudar ou reaproveitar",
+   "caminho": "07-projetos-existentes/principais.md",
+   "tipo": "catalogo-curado",
+   "status": "parcial",
+   "data": "2026-12-05",
+   "tags": [
+    "projetos",
+    "windows",
+    "macos",
+    "spicetify",
+    "lyre",
+    "floatify",
+    "lyricfever",
+    "reaproveitamento",
+    "licenca"
+   ]
+  },
+  {
+   "id": "fork-estado-e-riscos",
+   "titulo": "O fork GustSR/pimp: origem, licença, segredos e estado",
+   "caminho": "08-fork/estado-e-riscos.md",
+   "tipo": "referencia",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "fork",
+    "upstream",
+    "licenca",
+    "segredos",
+    "env",
+    "seguranca",
+    "repositorio"
+   ]
+  },
+  {
+   "id": "readme",
+   "titulo": "Base de conhecimento do LetrasPIP (índice mestre)",
+   "caminho": "README.md",
+   "tipo": "indice",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "indice",
+    "leia-primeiro",
+    "guia"
+   ]
+  },
+  {
+   "id": "fontes",
+   "titulo": "Endereços citados (gerado)",
+   "caminho": "fontes.md",
+   "tipo": "fontes",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "fontes",
+    "urls"
+   ]
+  },
+  {
+   "id": "glossario",
+   "titulo": "Glossário",
+   "caminho": "glossario.md",
+   "tipo": "glossario",
+   "status": "confirmado",
+   "data": "2026-12-05",
+   "tags": [
+    "glossario",
+    "termos"
+   ]
+  }
+ ],
+ "dados": [
+  {
+   "id": "dados-auditoria_codigo",
+   "titulo": "Achados brutos da auditoria (10 recortes, verificações e executor de evidências).",
+   "caminho": "dados/auditoria_codigo.json",
+   "tipo": "dados-brutos",
+   "status": "confirmado",
+   "data": null,
+   "tags": [
+    "dados"
+   ]
+  },
+  {
+   "id": "dados-limite_api",
+   "titulo": "Limite e cota do polling da Web API: pesquisa, verificações e síntese.",
+   "caminho": "dados/limite_api.json",
+   "tipo": "dados-brutos",
+   "status": "confirmado",
+   "data": null,
+   "tags": [
+    "dados"
+   ]
+  },
+  {
+   "id": "dados-sincronia_pesquisa",
+   "titulo": "Pesquisa de sincronismo, letra e tradução: itens por trilha e verificações.",
+   "caminho": "dados/sincronia_pesquisa.json",
+   "tipo": "dados-brutos",
+   "status": "confirmado",
+   "data": null,
+   "tags": [
+    "dados"
+   ]
+  },
+  {
+   "id": "dados-varredura_projetos",
+   "titulo": "Varredura de projetos existentes: itens, verificações, crítica e síntese.",
+   "caminho": "dados/varredura_projetos.json",
+   "tipo": "dados-brutos",
+   "status": "confirmado",
+   "data": null,
+   "tags": [
+    "dados"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1069 @@
+{
+ "execucao": "wf_4de4dfd2-e72",
+ "descricao": "limite-api-spotify-v2 (limite e cota do polling da Web API, 2026-12-05)",
+ "agentes_com_resultado": 17,
+ "agentes_falhos": [],
+ "resultados": {
+  "pesquisa:codigo": {
+   "achados": [
+    {
+     "afirmacao": "Caso (a), música tocando: cada ciclo faz 1 requisição à Web API, GET /v1/me/player/currently-playing?market=<país>&additional_types=track,episode. Quando a resposta é 200 com item, o ciclo termina ali e as outras estratégias não são chamadas.",
+     "valor": "1 requisição por ciclo",
+     "tipo": "codigo",
+     "contexto": "Commit 532ef8c (main, árvore limpa), lido em 05/12/2026. get_current_track chama ensure_valid_token (spotify.rs 150) e depois a estratégia 1 (152-155). try_currently_playing_enhanced monta a URL (218-221), faz o GET (226-233) e, no 200 com item, converte e retorna (257-262). Vale também para faixa pausada, enquanto a API devolver 200 com item.",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L146-L165",
+       "data": "2026-12-05",
+       "resumo": "get_current_track: estratégias 1 a 3 em série, com retorno antecipado em Ok(Some)."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L213-L281",
+       "data": "2026-12-05",
+       "resumo": "try_currently_playing_enhanced: URL com market e additional_types; 200 com item devolve a faixa."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Inferência não testada: se o item for episódio de podcast ou faixa local, a conversão para SpotifyTrack falha na linha 258, porque o tipo exige id, artists e album (spotify.rs 46-53). O erro é ignorado na linha 153 e o ciclo cai nas estratégias 2 e 3, gastando 3 requisições ou mais. O mesmo acontece quando o item vem nulo, como num anúncio."
+    },
+    {
+     "afirmacao": "Caso (b), nada tocando e com histórico: 3 requisições por ciclo. Primeiro, currently-playing volta sem item (204, ou 200 sem item). Depois, GET /v1/me/player trata qualquer status diferente de 200, ou 200 sem item, como vazio. Por fim, GET /v1/me/player/recently-played?limit=1 devolve a última faixa e encerra o ciclo.",
+     "valor": "3 requisições por ciclo",
+     "tipo": "codigo",
+     "contexto": "spotify.rs 157-165 (encadeamento), 283-346 (estratégia 2, teste de status na linha 305) e 348-398 (estratégia 3, URL na linha 354). A faixa volta com o sufixo '(Recently Played)', is_playing=false e progress_ms=0 (linhas 371 e 387-388). Como a função devolve uma faixa, o frontend não conta o ciclo como vazio (useTauri.ts 364-407).",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L283-L346",
+       "data": "2026-12-05",
+       "resumo": "try_player_endpoint: só aproveita status 200 com item; qualquer outra resposta vira Ok(None)."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L348-L398",
+       "data": "2026-12-05",
+       "resumo": "try_recently_played com limit=1: devolve a última faixa marcada como 'Recently Played'."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L361-L407",
+       "data": "2026-12-05",
+       "resumo": "Loop: com faixa, chama getSyncState e, se a faixa mudou, busca a letra."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Se recently-played não devolver 200 (por exemplo, token sem o escopo user-read-recently-played, que é pedido em spotify.rs 615), o ciclo segue adiante e vira o caso (c) ou (d)."
+    },
+    {
+     "afirmacao": "Caso (c), nada tocando, sem histórico e com dispositivo: 5 requisições por ciclo. São as 3 do caso (b), com recently-played voltando sem itens, mais um GET /v1/me/player/devices em check_devices_status e outro GET /v1/me/player/devices no workaround. O workaround para aí porque a lista de dispositivos não está vazia.",
+     "valor": "5 requisições por ciclo",
+     "tipo": "codigo",
+     "contexto": "spotify.rs 167-168 e 400-445 (check_devices_status, URL na linha 405); 170-209 (workaround, URL na linha 173, teste de lista vazia na linha 182). As duas chamadas a /devices só escrevem log; a função sempre termina com Ok(None) (linha 210).",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L400-L445",
+       "data": "2026-12-05",
+       "resumo": "check_devices_status: GET /me/player/devices usado só para diagnóstico no log."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L167-L211",
+       "data": "2026-12-05",
+       "resumo": "Estratégia 4 e workaround: segundo GET /devices e retorno Ok(None)."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "2 das 5 requisições repetem a mesma rota e não mudam o resultado. O Ok(None) conta como ciclo vazio no frontend (useTauri.ts 455-457) e pode disparar a renovação forçada do token (useTauri.ts 470-483)."
+    },
+    {
+     "afirmacao": "Caso (d), nada tocando, sem histórico e sem dispositivo: 6 requisições por ciclo. São as 5 do caso (c) mais um GET /v1/me/player/currently-playing?market=from_token com User-Agent 'Mozilla/5.0'. Essa chamada só acontece quando /devices devolve 200 com a lista vazia, e a resposta vai apenas para o log.",
+     "valor": "6 requisições por ciclo (pior caso sem erro)",
+     "tipo": "codigo",
+     "contexto": "spotify.rs 182-202: o comentário 'Polling agressivo simulando Web Player' está na linha 187, a URL na 189 e o User-Agent na 192. Fora do ciclo, GET /v1/me é chamado uma única vez, na inicialização (spotify.rs 112 e 719-737).",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L170-L210",
+       "data": "2026-12-05",
+       "resumo": "Workaround: com /devices vazio, faz mais um GET a currently-playing e só registra o resultado no log."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L102-L132",
+       "data": "2026-12-05",
+       "resumo": "initialize: GET /v1/me uma vez para validar o token e ler o país."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Das 6 requisições, 3 servem só para diagnóstico: as 2 em /devices e o currently-playing do workaround."
+    },
+    {
+     "afirmacao": "O loop do frontend é sequencial, e a espera de 1 s só começa quando o ciclo inteiro termina. Antes dela, o loop aguarda (await) getCurrentTrack, getSyncState quando há faixa, getLyrics quando a faixa mudou e forceRefreshToken quando for o caso. O período real é 1 s mais a duração do ciclo, e o loop nunca dispara requisições em paralelo.",
+     "valor": "Período = 1 s + T_ciclo. Taxa = N/(1 + T_ciclo) req/s: abaixo de 1, 3, 5 e 6 req/s nos casos (a), (b), (c) e (d), o que dá no máximo cerca de 30, 90, 150 e 180 requisições por janela de 30 s",
+     "tipo": "codigo",
+     "contexto": "useTauri.ts 357-500 (while (isActive)): os awaits estão nas linhas 361, 374, 396 e 478, e o setTimeout de 1000 ms está na linha 498, depois do try/catch. Em lib.rs 23-26, o timeout de 5 s vale só para esperar o lock do SpotifyClient, não para as requisições (linha 31). O cliente HTTP é Client::new() sem timeout configurado (spotify.rs 94). start_polling e polling_interval_ms (spotify.rs 471-504) não são usados em lib.rs, que deixa o polling com o frontend (lib.rs 146).",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L357-L500",
+       "data": "2026-12-05",
+       "resumo": "Loop de polling: chamadas em série com await e espera de 1000 ms no fim de cada ciclo."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/lib.rs#L19-L48",
+       "data": "2026-12-05",
+       "resumo": "Comando get_current_track: o timeout de 5 s cobre só a aquisição do lock."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L471-L504",
+       "data": "2026-12-05",
+       "resumo": "start_polling: loop em Rust com intervalo configurável, sem chamada em lib.rs."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Os tetos supõem T_ciclo perto de zero; com a latência real, os números caem. A latência não foi medida porque a regra proíbe chamar a API."
+    },
+    {
+     "afirmacao": "O código não trata 429: não lê Retry-After, não faz backoff e trata o 429 como se nada estivesse tocando. Na estratégia 1, o 429 cai no braço genérico do match, que só registra um aviso e devolve Ok(None). As estratégias 2 e 3, check_devices_status e o workaround tratam qualquer status diferente de 200 como vazio. Se todas as rotas receberem 429, o ciclo passa de 1 para 5 requisições, e o frontend repete o ciclo 1 s depois.",
+     "valor": "Sob 429: 5 requisições por ciclo (contra 1 no caso a), até cerca de 150 por janela de 30 s; Retry-After ignorado",
+     "tipo": "codigo",
+     "contexto": "spotify.rs 273-277 e 280 (braço _ da estratégia 1), 305 e 344-345, 360 e 396-397, 410 e 178. A busca por '429', 'retry' e 'Retry-After' nos três arquivos não achou nada; o cabeçalho só aparece no log genérico de cabeçalhos (spotify.rs 241). No frontend, o null mantém a letra na tela (useTauri.ts 459-465) e conta como ciclo vazio. Depois de 10 ciclos vazios e 30 s, o frontend força a renovação do token (470-483), o que não resolve um 429. As linhas 487-488 marcam o app como conectado e limpam o erro a cada ciclo, então o 429 nunca aparece na interface.",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L241-L281",
+       "data": "2026-12-05",
+       "resumo": "Estratégia 1: cabeçalhos só no log; 401 retorna antes do match; 429 cai no braço genérico e vira Ok(None)."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L454-L498",
+       "data": "2026-12-05",
+       "resumo": "Frontend: null vira 'sem faixa', conta ciclos vazios, força a renovação e espera só 1 s."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "A conta de 5 chamadas é inferência: supõe que o limite, calculado por app, atinja todas as rotas no mesmo ciclo. Com 401 acontece o mesmo. O if da linha 244 retorna Err antes do match, então o braço 401 (linhas 267-272), que renovaria o token, nunca é alcançado. Esse Err é ignorado na linha 153, e as outras 4 chamadas seguem com o token inválido."
+    },
+    {
+     "afirmacao": "A renovação do token é um POST para https://accounts.spotify.com/api/token, fora do host api.spotify.com. Ela acontece de três formas: (1) proativa, no início de get_current_track, quando o tempo desde obtained_at passa de expires_in − 300 s; (2) forçada pelo frontend, depois de 10 ciclos vazios acumulados e de pelo menos 30 s desde a última tentativa; (3) pelo comando force_refresh_token.",
+     "valor": "Cerca de 1 POST a cada 55 min (3.300 s quando expires_in é 3.600 s, o padrão do código nas linhas 563 e 754); até 1 a cada 30 s nos casos (c) e (d) e sob 429 ou 401; 1 por ciclo enquanto a renovação falhar",
+     "tipo": "codigo",
+     "contexto": "spotify.rs 26-35 (is_expired), 134-144 (ensure_valid_token), 657-700 (refresh_token, URL na linha 675); lib.rs 81-90 (force_refresh_token, com lock sem timeout na linha 85); useTauri.ts 353-354, 457 e 470-483. O contador de ciclos vazios só zera quando há tentativa de renovação (linha 475), não quando a música volta. Na primeira vez, como lastRefreshAttempt começa em 0, basta chegar ao 10º ciclo vazio.",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L657-L700",
+       "data": "2026-12-05",
+       "resumo": "refresh_token: POST em accounts.spotify.com/api/token e atualização de obtained_at."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L26-L35",
+       "data": "2026-12-05",
+       "resumo": "is_expired: considera o token vencido 300 s antes de expires_in."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L470-L483",
+       "data": "2026-12-05",
+       "resumo": "Renovação forçada: 10 ciclos vazios e intervalo mínimo de 30 s."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Se o POST falhar e houver refresh_token, obtained_at não muda e is_expired continua verdadeiro. Assim, cada ciclo seguinte faz outro POST, sem backoff (spotify.rs 136-138 e 682-685). Sem refresh_token, a função falha antes de qualquer requisição (663-664). Pelo código não dá para saber se essas chamadas contam na janela de 30 s da Web API."
+    },
+    {
+     "afirmacao": "Os atalhos de teclado chamam get_current_track por fora do loop, sem a espera de 1 s. Cada seta (±100 ms, ou ±500 ms com Shift), a tecla R ou Ctrl+L dispara um ciclo completo no backend, de 1 a 6 requisições conforme o caso. O listener não tem debounce, então teclas repetidas geram chamadas concorrentes. O Mutex do lib.rs coloca essas chamadas em fila, e as que esperam mais de 5 s pelo lock falham sem chamar a API.",
+     "valor": "+1 ciclo completo (1 a 6 requisições) por tecla, sem limite de frequência no código",
+     "tipo": "codigo",
+     "contexto": "useTauri.ts 517-543, 546-562 e 565-581 (getCurrentTrack nas linhas 522, 548 e 567) e 583-641 (listener de keydown); lib.rs 23-26 e 43-46.",
+     "fontes": [
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L513-L642",
+       "data": "2026-12-05",
+       "resumo": "useKeyboardShortcuts: cada atalho chama getCurrentTrack, sem debounce."
+      },
+      {
+       "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/lib.rs#L19-L48",
+       "data": "2026-12-05",
+       "resumo": "Mutex com timeout de 5 s só na aquisição: põe as chamadas em fila e descarta as que esperam demais."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Com uma seta pressionada, a repetição automática do sistema gera uma rajada. Durante ela, a taxa só fica limitada pela latência de cada ciclo, e essas chamadas se somam às do loop na mesma janela de 30 s."
+    }
+   ],
+   "lacunas": [
+    "A latência de cada requisição e a duração real do ciclo não foram medidas, porque a regra proíbe chamar a API. Por isso, as taxas por segundo são tetos, não medições.",
+    "Não li o sync_engine.rs. Considerei, sem verificar, que get_sync_state, update_track e fetch_lyrics (lib.rs 34-39, 50-54 e 62-66; useTauri.ts 374 e 396) não chamam api.spotify.com.",
+    "Não verifiquei onde useTauriEvents e useKeyboardShortcuts são montados, porque App.tsx e main.tsx estão fora do escopo. Se o hook for montado duas vezes, o polling dobra.",
+    "Nem o código nem o que já foi conferido permitem confirmar se as chamadas a accounts.spotify.com/api/token contam na janela de 30 s da Web API.",
+    "Duas afirmações são inferências da leitura, não observações: que um 429 atinge todas as rotas no mesmo ciclo e que episódios de podcast ou faixas locais caem nas estratégias 2 e 3. Também não verifiquei se outro arquivo chama /me/player/queue."
+   ],
+   "alertas": [
+    "A premissa diz que o app consulta GET /me/player/queue, mas nenhum dos três arquivos chama /queue (a busca não achou nada). As rotas do ciclo são currently-playing, /me/player, recently-played e /me/player/devices (duas vezes), mais um GET /v1/me na inicialização.",
+    "O maior consumo não está no caso (a): sob 429 ou 401, o código multiplica por 5 as chamadas de cada ciclo, sem ler Retry-After e sem backoff. Qualquer estimativa de quantas req/s a API aguenta precisa levar esse multiplicador em conta, porque ele pode manter o app preso em 429.",
+    "Todo token carregado do disco recebe obtained_at igual ao momento da carga (spotify.rs 107; linha 757 no cache do Spotipy), então is_expired subestima a idade real do token. Se ele vencer antes dos 3.300 s contados, todas as rotas respondem 401, e cada ciclo gasta 5 requisições até o frontend forçar a renovação.",
+    "Nos casos (c) e (d), 2 ou 3 requisições por ciclo servem só para diagnóstico (check_devices_status e o workaround), pois o resultado vai apenas para o log. Sem elas, o pior caso sem erro cairia de 6 para 3 requisições por ciclo.",
+    "Nenhuma requisição foi feita. Os números desta trilha são contagens e tetos tirados do código no commit 532ef8c, não medições nem limites publicados pela Spotify."
+   ]
+  },
+  "verifica:codigo:3": {
+   "veredito": "confirmado",
+   "valor_corrigido": "5 requisições por ciclo, sem correção. Vira 6 só se /devices voltar 200 com lista vazia.",
+   "detalhe": "A afirmação se confirma. Li o código sem alterar nada, no commit 532ef8c, com a árvore limpa. Não chamei a API, não abri o .env e não fiz busca na raiz do repositório.\n\nO caminho do caso (c) dentro de get_current_track (spotify.rs, linhas 146 a 210) é todo sequencial e nenhuma chamada é repetida em caso de falha:\n1. Estratégia 1: GET /v1/me/player/currently-playing (URL na linha 219). Um 204, ou um 200 sem item, devolve Ok(None).\n2. Estratégia 2: GET /v1/me/player (linha 288). Sem um 200 com item, devolve Ok(None).\n3. Estratégia 3: GET /v1/me/player/recently-played?limit=1 (linha 354). Com items vazio, devolve Ok(None) (linhas 363 a 397).\n4. check_devices_status: GET /v1/me/player/devices (linha 405). Só escreve no log (linhas 412 a 436).\n5. Workaround: um segundo GET /v1/me/player/devices (linha 173). Com a lista preenchida, o teste da linha 182 dá falso e nada mais acontece.\nA função então devolve Ok(None) na linha 210. São 5 requisições, todas em api.spotify.com. A sexta (currently-playing?market=from_token, linha 189) só acontece com lista vazia. Todas as linhas citadas na afirmação conferem: 167 e 168, 173, 182, 400 a 445, 405 e 210.\n\nRessalvas, nenhuma muda o número:\na) A frase \"as duas chamadas a /devices só escrevem log\" não é exata. No caso (c), a chamada do workaround não escreve nem log, porque os warn! ficam só dentro do ramo de lista vazia (linhas 183 a 199).\nb) O total de 5 vale para qualquer situação em que as três estratégias não encontrem faixa e /devices não volte 200 com lista vazia. Respostas 401, 429 ou erro de parse também gastam 1 requisição por estratégia. No caso do 401, o retorno antecipado das linhas 244 a 248 impede que se chegue ao braço 401 que chamaria refresh_token (linhas 267 a 272). No trecho que li (146 a 445) não há tratamento de Retry-After. Assim, um 429 não reduz o ritmo das chamadas.\nc) ensure_valid_token (linha 150) só faz um POST em accounts.spotify.com quando faltam 5 minutos para o token expirar (linhas 27 a 31). Fora isso, não soma nada ao ciclo.\nd) No frontend, DEMO_MODE é false (useTauri.ts, linha 9), há um único invoke por ciclo (linha 56) e o laço espera 1 s depois de cada ciclo (linha 498). No caso (c) saem 5 requisições a cada 1 s mais a latência das 5 chamadas em sequência. Isso fica sempre abaixo de 5 req/s, ou seja, menos de 150 por janela de 30 s. Esse teto vem do código, não de algum limite da Spotify. Em modo de desenvolvimento, o React.StrictMode (main.tsx, linha 6) acrescenta só 1 ciclo na partida.\ne) A observação também está certa. O Ok(None) cai no ramo das linhas 454 a 484 e incrementa noDevicesCount na linha 457. Esse contador só zera na linha 475 e não volta a zero quando uma música começa a tocar. Quando chega a 10 e já se passaram 30 s desde a última tentativa (linha 472), o app chama force_refresh_token (lib.rs, linhas 82 a 86). Essa chamada faz 1 POST em accounts.spotify.com/api/token (spotify.rs, linha 675), que fica fora da Web API.\n\nLacuna: não encontrei chamada a /me/player/queue nem a api.spotify.com fora do spotify.rs nos arquivos que verifiquei (src-tauri/src/*.rs, src/*.ts, src/*.tsx, src/hooks e src/components). Nesses arquivos, a premissa de que o app consulta a fila não se confirma.",
+   "fontes": [
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L146-L211",
+     "data": "2026-12-05",
+     "resumo": "get_current_track no commit 532ef8c: as estratégias 1 a 3 rodam em sequência e não se repetem em caso de falha. check_devices_status é chamada na linha 168. O workaround faz GET /v1/me/player/devices na linha 173 e testa a lista vazia na linha 182. A função devolve Ok(None) na linha 210."
+    },
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L213-L445",
+     "data": "2026-12-05",
+     "resumo": "Cada estratégia faz exatamente 1 GET: currently-playing na linha 219, /me/player na 288 e recently-played na 354. Quando não acha faixa, devolve Ok(None). check_devices_status faz 1 GET /devices (linha 405) e só escreve no log. Não há tratamento de Retry-After."
+    },
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L454-L498",
+     "data": "2026-12-05",
+     "resumo": "Com DEMO_MODE=false (linha 9) e um invoke por ciclo (linha 56), o Ok(None) incrementa noDevicesCount (linha 457). Com 10 ciclos vazios e 30 s desde a última tentativa (linha 472), o app chama forceRefreshToken. O laço espera 1 s entre ciclos (linha 498)."
+    }
+   ]
+  },
+  "verifica:codigo:2": {
+   "veredito": "confirmado",
+   "valor_corrigido": "3 requisições por ciclo",
+   "detalhe": "Confirmado pela releitura do código. Foi só leitura: não abri o .env e não chamei a API. O encadeamento está em spotify.rs 153-165. Cada estratégia só encerra o ciclo quando devolve Ok(Some). Se devolver Ok(None) ou Err, o ciclo passa para a próxima.\n\nNo caso (b):\n(1) GET currently-playing (L219). Um 204 cai em L264-266 e sai como Ok(None) em L280. Um 200 com item nulo tem o mesmo destino, porque item é Option<SpotifyTrack> (L40).\n(2) GET /v1/me/player?market=…&additional_types=track,episode (L288). Só o status 200 é aproveitado (L305). Com item nulo, o from_value falha (L309) e a função sai com Ok(None) em L344-345. Detalhe: um 200 com JSON inválido sai como Err, pelo '?' da L306, e não como Ok(None). O chamador (L158) ignora os dois do mesmo jeito.\n(3) GET recently-played?limit=1 (L354). Com 200 e items[0].track válido, a função devolve a faixa com o sufixo '(Recently Played)' (L371), is_playing=false (L387) e progress_ms=0 (L388). O ciclo termina em L163-165.\nTotal: 3 requisições à Web API, uma depois da outra.\n\nProcurei requisições extras dentro do ciclo e não achei nenhuma:\n- DEMO_MODE=false (useTauri.ts L9), então há um único invoke('get_current_track') por ciclo (L56).\n- O comando chama spotify.get_current_track uma vez (lib.rs L31).\n- update_track (lib.rs L34-39) não usa api.spotify.com; esse endereço só aparece em spotify.rs.\n- get_sync_state só lê o estado (lib.rs L63-66).\n- start_polling (spotify.rs L471) existe, mas nada o chama.\n- useTauriEvents é montado uma só vez (App.tsx L14).\n- getLyrics (useTauri.ts L396) só roda quando a faixa muda.\n- Cada ciclo termina com uma pausa de 1000 ms (useTauri.ts L498).\n\nRessalvas que não mudam o número no uso normal:\n(a) ensure_valid_token (L150) faz um POST em accounts.spotify.com/api/token (L675) quando faltam 300 s para o token expirar (L30-31). Isso acontece cerca de uma vez por hora, se expires_in for 3600, e fica fora da Web API. Um 401 na estratégia 1 também dispara a renovação (L267-271).\n(b) Hipótese não testada: SpotifyTrack.id é String (L48). Um item do histórico com id nulo, como um arquivo local, falharia na desserialização. A estratégia 3 devolveria Ok(None) e o ciclo seguiria para a estratégia 4, que soma GET /devices (L405), outro GET /devices (L173) e, se a lista vier vazia, GET currently-playing (L189).\n(c) 'Nada tocando' aqui significa resposta sem item. Uma faixa só pausada num dispositivo ativo costuma voltar com item já na estratégia 1, ou seja, 1 requisição. Esse comportamento é do Spotify e não foi conferido na web nesta revisão.\n(d) Os atalhos de offset chamam getCurrentTrack fora do ciclo (useTauri.ts L522, L548, L567). No caso (b), cada acionamento custa 3 requisições.\n\nEstimativa minha, que não é número publicado pela Spotify: 3 requisições em série mais 1 s de pausa dão um pouco menos de 3 req/s. Supondo cerca de 100 ms por requisição, ficaria perto de 2,3 req/s, ou uns 69 por janela de 30 s.\n\nObservação à parte: src-tauri/src/*.rs não tem nenhuma chamada a /me/player/queue, ao contrário do que diz a descrição do projeto.\n\nConsultas usadas: 6 leituras locais, nenhuma na web.",
+   "fontes": [
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L146-L398",
+     "data": "2026-12-05",
+     "resumo": "Encadeamento em L153-165. currently-playing (L219): 204 ou item nulo viram Ok(None) (L264-266, L280, item Option em L40). /me/player só aceita 200 (L305); fora isso, Ok(None) (L344-345). recently-played?limit=1 (L354) devolve a faixa com sufixo (L371), is_playing=false e progress_ms=0 (L387-388). São 3 requisições."
+    },
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/lib.rs#L20-L66",
+     "data": "2026-12-05",
+     "resumo": "O comando get_current_track chama spotify.get_current_track uma vez (L31) e update_track (L34-39) sem usar api.spotify.com. get_sync_state só lê o estado do sync_engine (L63-66), sem requisição ao Spotify."
+    },
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L9-L498",
+     "data": "2026-12-05",
+     "resumo": "DEMO_MODE=false (L9), um único invoke('get_current_track') por ciclo (L56). Com faixa, entra no ramo das L364-407 e chama getSyncState (L374). getLyrics só roda na troca de faixa (L396). Pausa de 1000 ms ao fim de cada ciclo (L498)."
+    }
+   ]
+  },
+  "pesquisa:comunidade": {
+   "achados": [
+    {
+     "afirmacao": "Em modo de desenvolvimento, um plugin que consultava GET /v1/me/player a cada 3 s esgotou a cota diária em menos de 24 h. A partir daí recebeu 429 com reason QUOTA_EXCEEDED e Retry-After de horas.",
+     "valor": "≈1.260 req/h no total (≈30.000 req/dia, ≈0,35 req/s em média) esgotaram a cota. Retry-After observados: 15.797 s, 17.134 s e 17.867 s (≈4 h 23 min a 4 h 58 min).",
+     "tipo": "relato_comunidade",
+     "contexto": "Quem: web-engineer (GitHub), plugin LoupixDeck.Plugin.SpotifyPremium 1.3.0, macOS, Loupedeck CT. Quando: a cota se esgotou em 07/10, em 20/10 (primeiro 429 por volta de 08:54 BST) e em 21/10/2026 (12:17:48 BST). Endpoints: GET /v1/me/player, de 928 a 1.143 chamadas por hora, e GET me/library/contains, de 99 a 120 por hora, contados em 21/10/2026 com o Spotify aberto e o Mac acordado. Modo: desenvolvimento, pelo corpo do 429 com reason QUOTA_EXCEEDED (registrado em 21/10/2026 às 14:01:44) e pelo título da issue #15. Nos dois dias medidos, o bloqueio acabou por volta de 13:12 UTC, qualquer que fosse a hora do primeiro 429.",
+     "fontes": [
+      {
+       "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12",
+       "data": "Aberta em 2026-10-20, comentários até 2026-10-23; consultada em 2026-12-05",
+       "resumo": "Polling de /me/player a cada 3 s. Recebeu 429 com retry-after 17867 e depois 15797 s, com reason QUOTA_EXCEEDED no corpo. Contou ≈1.260 req/h. O bloqueio terminou às 14:12–14:13 BST em 20 e 21/10/2026."
+      },
+      {
+       "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15",
+       "data": "Aberta em 2026-10-21; trecho lido via gh search em 2026-12-05",
+       "resumo": "Título: 'Background polling uses up Spotify's daily Development Mode quota even when no button shows player state'. Diz que a cota se esgota em menos de um dia (em 20 e 21/10 e em 07/10/2026)."
+      },
+      {
+       "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/pull/13",
+       "data": "Aberto em 2026-10-20, merge em 2026-10-22; consultado em 2026-12-05",
+       "resumo": "Num teste real, /v1/me/player devolveu 429 com retry-after: 17867, e o log registrou 'Retry-After 17134 s'. No HTTP/2, a Spotify envia o header em minúsculas."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "É a medição de um único desenvolvedor, numa única conta, mas tem data, endpoint e modo. O reset diário por volta de 13:12 UTC foi observado, não está documentado. O relato mostra que, no modo de desenvolvimento, o polling contínuo esbarrou primeiro na cota diária, não na janela de 30 s."
+    },
+    {
+     "afirmacao": "O mesmo desenvolvedor estimou a cota diária do modo de desenvolvimento entre 25.000 e 28.000 requisições. Depois de baixar o polling para 1 requisição a cada 30 s, ficou cerca de 40 h sem nenhum 429, passando por um reset.",
+     "valor": "Cota estimada: 25.000 a 28.000 req/dia (≈0,29 a 0,32 req/s se distribuídas em 24 h). Sem 429 a 120–134 req/h (1 req a cada 30 s): 4.899 requisições em ≈40 h.",
+     "tipo": "relato_comunidade",
+     "contexto": "Quem: web-engineer (GitHub), plugin LoupixDeck. Quando: a estimativa é de 21/10/2026; o resultado foi publicado em 22 e 23/10/2026, com a correção #16 instalada às 17:24 de 21/10/2026. Endpoint: só GET me/player durante a noite. Modo: desenvolvimento.",
+     "fontes": [
+      {
+       "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12",
+       "data": "Comentários de 2026-10-21, 2026-10-22 e 2026-10-23; consultada em 2026-12-05",
+       "resumo": "'At this rate the quota looks to be about 25,000–28,000 a day; that is an estimate'. Depois vieram 1.813 requisições em 15 h e 4.899 em ≈40 h, a 120–134 por hora, sem 429."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "A faixa de 25 a 28 mil é uma estimativa do próprio autor, não o teto medido, e ele não publicou o número medido depois. A conversão para req/s é cálculo desta trilha (cota dividida por 86.400 s). O ritmo de 1 req a cada 30 s só foi testado nesse uso e nessa conta."
+    },
+    {
+     "afirmacao": "Em 2026, outros desenvolvedores também receberam respostas 429 com Retry-After de horas, não de segundos, ligadas à cota.",
+     "valor": "5.348 s (≈1,5 h) em 23/10/2026; 44.565 a 52.173 s (≈12,4 a 14,5 h) em 22/11/2026; 68.167 s (≈19 h) num post sem data",
+     "tipo": "relato_comunidade",
+     "contexto": "kuhndj67/spotify-companion: uma requisição direta em 23/10/2026 voltou 429 com Retry-After 5348 e reason QUOTA_EXCEEDED. O endpoint e o intervalo de polling não aparecem no trecho lido. momokli/momos-music-manager: crawler de álbuns e artistas a ≈10 req/s em produção, medido em 22/11/2026, com o Retry-After tirado do log. Não é endpoint do player e o reason não aparece no trecho, mas o texto trata da cota do modo de desenvolvimento. Fórum, pizzapete7: modo de desenvolvimento declarado, enriquecimento de ≈40.000 faixas pelos endpoints de faixa e de artista, sem data da postagem.",
+     "fontes": [
+      {
+       "url": "https://github.com/kuhndj67/spotify-companion/issues/29",
+       "data": "Aberta em 2026-10-23; trecho lido via gh search em 2026-12-05",
+       "resumo": "'429, Retry-After: 5348 (about 1.5 hours), reason QUOTA_EXCEEDED'. Cita relatos de terceiros com bloqueios de 13 a 48 h depois de insistir."
+      },
+      {
+       "url": "https://github.com/momokli/momos-music-manager/issues/718",
+       "data": "Aberta em 2026-11-22, com medição do mesmo dia; trecho lido via gh search em 2026-12-05",
+       "resumo": "Crawler a ≈10 req/s, com Retry-After de 44.565 a 52.173 s no log. Distingue os dois tipos de 429 pelo reason QUOTA_EXCEEDED e põe o now-playing na mesma cota do crawler."
+      },
+      {
+       "url": "https://community.spotify.com/forum/en/discussion/7502369/spotify-api-returning-extremely-high-retry-after-value-68167-seconds-in-development-mode",
+       "data": "Data da postagem não exibida; consultado em 2026-12-05",
+       "resumo": "Em modo de desenvolvimento, recebeu 'HTTP 429 Too Many Requests Retry-After: 68167' (≈19 h) ao enriquecer ≈40 mil faixas. Não houve resposta da Spotify."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "Os dois relatos do GitHub têm data. O do fórum não tem e, sozinho, teria confiança baixa. Nenhum dos três informa a taxa de polling do player que levou ao bloqueio. A faixa de 13 a 48 h da issue #29 é de segunda mão."
+    },
+    {
+     "afirmacao": "No fórum da Spotify, desenvolvedores relatam 429 frequentes no polling de /v1/me/player, inclusive num app com cota estendida. Há também um caso de polling a 1 req/s que funcionou por algumas horas.",
+     "valor": "Com cota estendida, polling a cada 2 a 3 s num app com vários usuários: 429 quase constante, com espera de 15 a 30 s. /me/player a 1 req/s: funcionou 'for a couple of hours'. ≈100 a 200 requisições a 1–2 req/s levaram a 429 (endpoint não citado).",
+     "tipo": "relato_comunidade",
+     "contexto": "Tópico 'Low number of requests leading to 429 response', que também aparece como 'Severe 429 Errors in Apps with Granted Quota Extension'. WXRIW: app com cota estendida e vários usuários, consultando /v1/me/player e currently-playing; acha que o limite pesa o volume total e ignora o número de usuários. tawmae: /me/player uma vez por segundo, modo não informado. gabagoolnation: endpoint e modo não informados. TUNTIANHAMMA: 429 em /v1/me/player mesmo com cota estendida. A página não mostra as datas das postagens. As menções à remoção de endpoints em lote e do external_ids (ISRC) sugerem 2026, mas isso é inferência.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/t5/Spotify-for-Developers/Low-number-of-requests-leading-to-429-response/m-p/7340807",
+       "data": "Datas das postagens não exibidas (só o rodapé © 2026); consultado em 2026-12-05",
+       "resumo": "429 em /v1/me/player com polling a cada 2–3 s (cota estendida) e a cada 1 s. ≈100–200 requisições a 1–2 req/s. Bloqueios de 6 a 24 h em outros endpoints."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "Não há data e, no caso da cota estendida, falta o número de usuários. Assim não dá para converter em req/s por app, já que o limite é do app e soma todos os usuários. A espera de 15 a 30 s não foi descrita como valor do header Retry-After. É o único relato encontrado sobre cota estendida no polling do player."
+    },
+    {
+     "afirmacao": "Um desenvolvedor relatou 429 com Retry-After de 6.500 s no GET /me/player consultando cerca de 30 vezes por minuto. No mesmo post, pediu à Spotify que revisse a cota diária dos endpoints de reprodução.",
+     "valor": "≈30 req/min (0,5 req/s) levaram a 429 com retry-after de 6.500 s (≈1 h 50 min)",
+     "tipo": "relato_comunidade",
+     "contexto": "Tópico 'Reconsider daily quota limits for playback endpoints', de Inzanity. O app tem ≈12.000 a 15.000 usuários ativos mensais e o modo não foi declarado. O post não diz se os 30 req/min são por usuário ou do app inteiro, não informa o reason do 429 e não mostra a data.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/t5/Spotify-for-Developers/Reconsider-daily-quota-limits-for-playback-endpoints/td-p/7371094",
+       "data": "Data da postagem não exibida; consultado em 2026-12-05",
+       "resumo": "GET /me/player a ≈30 req/min e '429 with a retry-after of 6500s (~ 1h50m)'. Nenhuma resposta visível, nem da Spotify."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "O autor considera os 30 req/min conservadores. Com 12 a 15 mil usuários ativos, o app provavelmente não está no modo de desenvolvimento atual, que aceita 5 usuários, mas isso é inferência."
+    },
+    {
+     "afirmacao": "O número mais citado, cerca de 180 requisições por minuto sem 429, vem de um post de fórum que repassa um artigo de terceiros, sem data e sem endpoint do player. No mesmo tópico aparecem um palpite de 20 req/s e um teste com erros a 3 req/s.",
+     "valor": "≈180 req/min (3 req/s), de segunda mão. ≈20 req/s, também de segunda mão. A 3 req/s, 2 erros em ≈30 requisições, com sugestão de usar 2,5 req/s.",
+     "tipo": "relato_comunidade",
+     "contexto": "Tópico 'Web API ratelimit'. arsnl atribui os 180/min a um artigo da Mendix no Medium. wireframed fala em 'a max of 20 requests per second or so', 'not a firmly communicated value', e avisa que '2 requests per second is NOT fine' em alguns casos. Tsamsi testou 3 req/s num endpoint não especificado. Os endpoints citados no tópico são playlists, tracks, álbuns de artista e recommendations, nenhum do player. As datas não aparecem. A resposta aceita, de Hubo, diz que não há números absolutos e cita a janela móvel de 30 s.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/t5/Spotify-for-Developers/Web-API-ratelimit/td-p/5330410",
+       "data": "Datas das postagens não exibidas; consultado em 2026-12-05",
+       "resumo": "180 req/min citados de segunda mão; 20 req/s como palpite; erros a 3 req/s. Bloqueios de 24 h em /v1/tracks depois de ≈600 requisições em 24 h e em recommendations depois de mais de 200."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "Um participante pergunta se fazer polling do 'play status' a cada 1, 5 ou 10 s seria aceitável e não recebe nenhum número. Não serve como limite seguro para o LetrasPIP: não mede polling do player e provavelmente é anterior ao regime de cotas de 2026 (inferência, já que não há data)."
+    },
+    {
+     "afirmacao": "Desenvolvedores citam o post oficial da Spotify de 23/07/2026 sobre cotas do modo de desenvolvimento. Segundo eles, a cota é da conta de desenvolvedor e compartilhada entre todas as Client IDs nesse modo, e o 429 de cota traz reason QUOTA_EXCEEDED. Ainda segundo eles, o post não publica o tamanho da cota nem o horário do reset.",
+     "valor": "Sem número publicado, segundo a citação. Uma cota única por conta de desenvolvedor: 'All your Development Mode Client IDs share a single quota'.",
+     "tipo": "oficial_sem_numero",
+     "contexto": "O post é citado literalmente na issue #15 e no comentário de 21/10/2026 da issue #12 do LoupixDeck. Com isso, o autor corrigiu a hipótese inicial de que o bloqueio era da Client ID: criar outra Client ID não ajuda.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+       "data": "2026-07-23 pela data na URL; não aberto nesta trilha",
+       "resumo": "Post oficial sobre as cotas do modo de desenvolvimento. Conteúdo conhecido só pela citação dos desenvolvedores."
+      },
+      {
+       "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15",
+       "data": "Aberta em 2026-10-21; trecho lido via gh search em 2026-12-05",
+       "resumo": "Cita o post: o reason QUOTA_EXCEEDED marca a cota esgotada, e a cota é por conta de desenvolvedor."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "Não abri a fonte oficial por causa do limite de 12 consultas. A citação e a afirmação de que o post não traz tamanho nem reset vêm do desenvolvedor. Resumos de busca de sites terceiros mencionam 'até 25 Client IDs', o que não foi verificado. A trilha de documentação oficial deve confirmar."
+    },
+    {
+     "afirmacao": "No fórum, um representante da Spotify (LambertSpot) disse que a equipe estava revisando limites e cotas. Depois, disse que eles tinham sido ajustados para ficar menos restritivos, sem informar números.",
+     "valor": "Sem número: 'We have tweaked the limits and quotas, made them less restrictive'",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Respostas no tópico 'Low number of requests leading to 429 response'. As datas não aparecem e a captura não mostra selo de cargo. Depois do ajuste, vários desenvolvedores continuaram relatando limites rígidos.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/t5/Spotify-for-Developers/Low-number-of-requests-leading-to-429-response/m-p/7340807",
+       "data": "Datas das postagens não exibidas; consultado em 2026-12-05",
+       "resumo": "LambertSpot diz primeiro 'reviewing the rate limits and quotas now' e depois 'tweaked the limits and quotas'. Não dá números, janela nem orientação de backoff."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "Indica que a Spotify muda os limites sem aviso público, então qualquer número observado por terceiros pode ficar desatualizado. Não foi possível datar o ajuste."
+    }
+   ],
+   "lacunas": [
+    "Nenhum relato datado de 2025 ou 2026 mede o limiar da janela móvel de 30 s (429 sem QUOTA_EXCEEDED) nos endpoints do player. Os números de janela (1 a 3 req/s, 180/min, 20 req/s) vêm de posts sem data e sem endpoint do player.",
+    "Não encontrei relato com números para GET /me/player/queue nem para currently-playing sozinho: quase tudo é GET /me/player. Não se sabe se os três endpoints pesam igual na cota ou na janela.",
+    "O post oficial de 23/07/2026 (https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates) não foi aberto por limite de consultas. Seguem sem verificação o tamanho da cota, o horário do reset e a menção a 'até 25 Client IDs', vista só em resumos de sites terceiros. O LoupixDeck também não publicou o teto medido, só a estimativa.",
+    "As páginas do fórum Spotify Community não mostraram as datas das postagens no conteúdo capturado, então todos os relatos do fórum ficaram sem data e com confiança baixa. Abrir os tópicos no navegador resolveria.",
+    "Para cota estendida há só um relato (WXRIW), sem data e sem número de usuários. Um resumo de busca citou um post antigo de polling de currently-playing a 1 req/s, com Retry-After de 12 a 15 s e 429 a cada ≈30 s, mas não localizei o post e ele não foi usado. As 12 consultas foram usadas."
+   ],
+   "alertas": [
+    "Cálculo desta trilha, não publicado pela Spotify. Se a cota diária do modo de desenvolvimento estiver na faixa de 25 a 28 mil requisições (estimativa de um único desenvolvedor, out/2026), o orçamento médio do app inteiro é ≈0,3 req/s ao longo de 24 h, ou ≈0,9 req/s se o polling rodar só 8 h por dia. Três endpoints (currently-playing, player e queue) a 1 req/s cada somam ≈259 mil req/dia e esgotariam essa cota em ≈2,3 a 2,6 h. Só currently-playing a 1 req/s a esgotaria em ≈7 a 8 h.",
+    "Segundo o post oficial de 23/07/2026, citado por desenvolvedores, a cota do modo de desenvolvimento é da conta de desenvolvedor. Outros apps em modo de desenvolvimento da mesma conta gastam o mesmo orçamento do LetrasPIP, e trocar de Client ID não resolve (LoupixDeck, 21/10/2026).",
+    "Há dois tipos de 429. O de cota traz reason QUOTA_EXCEEDED no corpo e Retry-After de horas (1,5 h a 19 h nos relatos). O da janela de 30 s, pelos relatos, dura segundos. Ao receber um 429, o app deve suspender todas as chamadas, não só o polling, até o fim do Retry-After. A regra de que um 429 sem reason vem da janela de 30 s é convenção dos desenvolvedores e não foi verificada aqui.",
+    "A evidência sobre insistir durante o bloqueio é conflitante. No caso medido (LoupixDeck, 20/10/2026), uns 20 min ou mais de polling a cada 3 s durante o bloqueio não mudaram o fim, por volta de 13:12 UTC. Já relatos sem data no fórum e a issue #29 falam em bloqueios que se estenderam para 13 a 48 h. O mais seguro é não insistir.",
+    "Os números '180 req/min' e '20 req/s', muito repetidos em blogs, não são limites seguros: são de segunda mão, sem data, sem endpoint do player e provavelmente anteriores ao regime de cotas de 2026."
+   ]
+  },
+  "pesquisa:mudancas": {
+   "achados": [
+    {
+     "afirmacao": "Em 23/07/2026 a Spotify mudou a cota do modo de desenvolvimento: ela passou a ser contada por conta de desenvolvedor, e não mais por Client ID. O limite de Client IDs subiu de 1 para 25, e o 429 por cota estourada ganhou corpo JSON com reason QUOTA_EXCEEDED.",
+     "valor": "Client IDs por conta: 1 → 25. Cota única por conta de desenvolvedor, com todos os Client IDs nos mesmos 'quota buckets'. Corpo do 429: {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. Nenhum número de requisições, janela ou reset publicado.",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Modo de desenvolvimento. Vale para as requisições de todos os endpoints; os do player não são citados. Post de 23/07/2026 e changelog 'July 2026', que não traz o dia.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+       "data": "2026-12-05",
+       "resumo": "Post oficial 'Web API quota updates for Development Mode', 'Posted July 23, 2026'. Client IDs de 1 para 25 por conta; 'All your Development Mode Client IDs share a single quota'; 429 de cota com reason QUOTA_EXCEEDED. Não traz número de requisições nem fala em Retry-After."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+       "data": "2026-12-05",
+       "resumo": "Changelog de julho de 2026, sem dia. 'API quotas for development mode are now counted per developer account rather than per Client ID'; os Client IDs 'will share the same quota buckets'; traz o corpo do 429 com reason QUOTA_EXCEEDED. Não cita o modo estendido nem os endpoints do player."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Afeta o modo de desenvolvimento: sim, explicitamente. Afeta os endpoints do player: não são citados, mas entram na cota da conta, em bucket não informado. O modo de cota estendida não é mencionado. Retry-After também não: não se sabe se o 429 de cota traz esse cabeçalho. O changelog fala em 'a user's quota' e o post em cota por conta, o que deixa ambiguidade. Segundo o resumo da busca, a página Community do portal lista o post em 13/08/2026; usei a data do próprio post e da URL. Esta é a única mudança oficial de cota ou de tratamento do 429 no período."
+    },
+    {
+     "afirmacao": "A página oficial 'Quota modes', no texto vigente, diz que a cota do modo de desenvolvimento limita as requisições de todos os apps desse modo de uma mesma conta de desenvolvedor. Os endpoints ficam agrupados em 'quota buckets' com limite compartilhado, e os agrupamentos e limites não são publicados.",
+     "valor": "Nenhum número. Citações: 'Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit'; 'The specific groupings and limits are subject to change'; 'Note that this is different from rate limits'. Os buckets não são listados, e não há período de reset nem menção a Retry-After para a cota.",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Modo de desenvolvimento, com até 5 usuários e dono com Premium. A página não tem data de atualização; texto consultado em 05/12/2026. Não diz se o modo de cota estendida tem cota.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+       "data": "2026-12-05",
+       "resumo": "A cota 'limits the number of requests made through development mode apps that belong to a single developer account'. Endpoints agrupados em buckets com limite compartilhado, 'subject to change'. Mostra o 429 com reason QUOTA_EXCEEDED. Diz que o modo estendido tem 'a higher rate limit', sem número."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Afeta os endpoints do player: a página não diz em que bucket ficam currently-playing, player e queue, nem se os três somam no mesmo limite. Pelo texto ('requests made through development mode apps that belong to a single developer account'), as chamadas de todos os usuários do app somam na mesma cota."
+    },
+    {
+     "afirmacao": "Em 06/02/2026 a Spotify reduziu o modo de desenvolvimento: passou a exigir Premium, limitou cada desenvolvedor a 1 Client ID e cada Client ID a 5 usuários autorizados, e restringiu os endpoints. O post não muda limite de taxa, cota nem tratamento do 429.",
+     "valor": "Premium obrigatório; 1 Client ID por desenvolvedor (subiu para 25 em 23/07/2026); até 5 usuários autorizados por Client ID. Vale a partir de 11/02/2026 para Client IDs novos e de 09/03/2026 para os existentes. A atualização de 9 de março adiou só a mudança de acesso a endpoints das integrações existentes, sem nova data.",
+     "tipo": "oficial_publicado",
+     "contexto": "Modo de desenvolvimento. Post de 06/02/2026 com atualização de 09/03/2026. Os endpoints do player não são citados no post.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security",
+       "data": "2026-12-05",
+       "resumo": "'Posted February 6, 2026'. Traz 'Each Client ID will be limited to up to five authorized users'. A atualização de 9 de março diz 'we have decided to postpone endpoint access changes for existing integrations'. Não fala em limite de taxa, requisições ou 429."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Afeta o modo de desenvolvimento: sim. Afeta os endpoints do player: o post não fala deles; a lista do changelog de fevereiro mostra que continuam disponíveis (achado seguinte). Nenhuma menção a limite de taxa, requisições ou 429. Também não há números de cota."
+    },
+    {
+     "afirmacao": "O changelog de fevereiro de 2026 mantém GET /me/player, GET /me/player/currently-playing e GET /me/player/queue entre os endpoints que continuam disponíveis no modo de desenvolvimento. As remoções de campos valem para todas as respostas, e o changelog não toca em limite de taxa, cota ou 429.",
+     "valor": "Os três endpoints do player usados pelo LetrasPIP estão em 'Endpoints still available'. Campos removidos de Track: popularity, available_markets e linked_from (a remoção de external_ids foi revertida em março de 2026). Busca: limit máximo caiu de 50 para 10. Nenhuma mudança de limite.",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Modo de desenvolvimento. Changelog 'February 2026', sem dia, ligado ao post de 06/02/2026. Segundo o resumo da busca, o guia de migração diz que apps em cota estendida não são afetados.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/february-2026",
+       "data": "2026-12-05",
+       "resumo": "Seção Player em 'Endpoints still available', com 'These endpoints remain available, but the changes mentioned above still apply to them'. As remoções de campos valem 'in all responses'. Não menciona rate limit, cota, 429 nem Retry-After."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide",
+       "data": "2026-12-05",
+       "resumo": "Lido só via resumo da busca: apps em modo de cota estendida não são afetados por nenhuma das mudanças do guia."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Afeta os endpoints do player: a disponibilidade não muda, mas o changelog diz 'These endpoints remain available, but the changes mentioned above still apply to them'. Inferência: os objetos Track de currently-playing e queue perdem popularity, available_markets e linked_from. Para integrações criadas antes de 11/02/2026, não fica claro se o adiamento de 09/03/2026 cobre também a remoção de campos."
+    },
+    {
+     "afirmacao": "Em 2025, a mudança oficial foi no acesso à cota estendida, e não no limite: desde 15/05/2025 a Spotify só aceita pedidos de organizações, com pelo menos 250 mil MAU, entre outros critérios. Assim, o limite de taxa maior desse modo fica fora do alcance de desenvolvedores individuais.",
+     "valor": "'as of May 15th 2025, Spotify only accepts applications from organizations (not individuals)'; 'at least 250k MAUs'; revisão de até seis semanas; o modo estendido tem 'a higher rate limit', sem número.",
+     "tipo": "oficial_publicado",
+     "contexto": "Afeta quem quer sair do modo de desenvolvimento. Anunciado em post de abril de 2025 (dia não conferido) e em vigor desde 15/05/2025. Não é específico do player.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+       "data": "2026-12-05",
+       "resumo": "Dá a data de 15/05/2025 e os critérios: organização registrada, serviço já lançado, ≥250 mil MAU, mercados principais e viabilidade comercial. Diz que o modo estendido tem 'a higher rate limit than development mode apps', sem número."
+      },
+      {
+       "url": "https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security",
+       "data": "2026-12-05",
+       "resumo": "Cita o post de abril de 2025 como 'introducing new extended quota mode criteria', dentro de uma série de mudanças: maio de 2021, novembro de 2024, fevereiro de 2025 e abril de 2025."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Afeta o modo de desenvolvimento: indiretamente, porque apps de pessoa física ficam presos ao modo de desenvolvimento e ao limite menor. Afeta os endpoints do player: não especificamente. A Spotify não publicou nenhum número de limite de taxa com esse anúncio. Não abri o post de abril de 2025; a data de 15/05/2025 vem da página 'Quota modes'."
+    },
+    {
+     "afirmacao": "Não encontrei nenhum anúncio oficial, entre janeiro de 2025 e dezembro de 2026, que mude o limite de taxa (janela móvel de 30 s) ou publique um número para ele. As mudanças do período foram de acesso (2025 e fevereiro de 2026) e de cota (julho de 2026).",
+     "valor": "Zero mudanças anunciadas no limite de taxa. Changelogs de 2026 no portal em 05/12/2026: fevereiro, março, maio e julho, nenhum posterior. Posts de 2026 achados: 06/02, 18/06 (expiração de refresh token) e 23/07. Nenhum após agosto de 2026.",
+     "tipo": "outro",
+     "contexto": "Síntese negativa a partir do post e do changelog de julho de 2026, do changelog de maio de 2026 (só adiciona o campo account_id) e da barra lateral de changelogs, além de busca restrita a developer.spotify.com.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+       "data": "2026-12-05",
+       "resumo": "A barra lateral lista só os changelogs de julho, maio, março e fevereiro de 2026. Nenhum de agosto a dezembro de 2026."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/may-2026",
+       "data": "2026-12-05",
+       "resumo": "Única mudança: campo account_id em Get Current User's Profile. Nada sobre limite de taxa, cota, 429 ou endpoints do player."
+      },
+      {
+       "url": "https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration",
+       "data": "2026-12-05",
+       "resumo": "Visto só via resumo de busca: post de 18/06/2026 sobre expiração de refresh tokens, não sobre limite de taxa."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "Confiança média porque o índice do blog retornou 404 e o changelog de março de 2026 só foi visto via resumo de busca (restaura external_ids). A Spotify continua sem publicar número para a janela de 30 s. A única mudança de tratamento do 429 é o campo reason = QUOTA_EXCEEDED (julho de 2026); não há anúncio de mudança no Retry-After."
+    },
+    {
+     "afirmacao": "Relato de terceiro (GitHub, outubro de 2026): uma integração em modo de desenvolvimento que consultava /me/player e /me/player/devices a cada 10 s, dia e noite, esgotava a cota todos os dias e recebia 429 com reason QUOTA_EXCEEDED.",
+     "valor": "≈17.000 chamadas/dia por cópia (2 endpoints a cada 10 s = 17.280/dia, ≈0,2 req/s). De 03 a 11/10/2026, a cota acabava entre ≈10:10 e 10:50 (UTC-5) e voltava às 11:04. Inferência minha: ≈16,6 a 17,1 mil chamadas por ciclo diário, ou ≈0,19 a 0,20 req/s em média, se os dois endpoints dividem bucket; ≈8,3 a 8,6 mil por bucket se não dividem.",
+     "tipo": "relato_comunidade",
+     "contexto": "Modo de desenvolvimento; GET /me/player e /me/player/devices (sem currently-playing e queue); período de 03 a 16/10/2026. PR aberto e mergeado em 16/10/2026. O 429 também atingiu PUT /me/player/play.",
+     "fontes": [
+      {
+       "url": "https://github.com/mase1981/uc-intg-spotify/pull/19",
+       "data": "2026-12-05",
+       "resumo": "PR 'Poll Spotify within the Development Mode quota', de 16/10/2026: 'about 17,000 Web API calls a day per running copy'; a cota 'ran out every day between about 10:10 and 10:50 local time (UTC-5) and came back at 11:04'; com duas cópias, acabava ≈02:40. Retry-After não aparece nos logs."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "Relato datado e com contexto, mas de uma fonte só; os números por dia são cálculo do autor ('about'). A partir de 12/10, com duas instalações, a cota acabava ≈02:40, o que não bate com ≈17 mil, então o tamanho exato da cota não fica determinado: confiança baixa para o número inferido. A correção passou a 10 s com música tocando, 60 s parado e lista de dispositivos no máximo 1 vez por minuto: ≈2.900 chamadas/dia parado e ≈10.000 tocando. Ela pausa todas as chamadas após qualquer 429, por 30 s sem Retry-After e por no máximo 24 h; esses valores são escolha do autor, não da Spotify."
+    },
+    {
+     "afirmacao": "Relatos no fórum oficial: o tópico do anúncio de julho de 2026 não tem nenhuma resposta da Spotify nem números de cota. Desenvolvedores relatam bloqueios por QUOTA_EXCEEDED que duram horas, e outro tópico de outubro de 2026 indica cotas separadas por grupo de endpoints.",
+     "valor": "Venuvo: bloqueio de 15/10/2026 17:46 UTC a 16/10/2026 16:10 UTC (≈22 h 24 min); log 'retry in 61887s' (≈17 h 11 min), que o próprio autor diz não ter confirmado como Retry-After da Spotify; 14 a 19 MAU e /v1/search com ≈1.400 a 1.900 chamadas/dia. Outro desenvolvedor: 'Our Dashboard shows Development Mode but no numeric request allowance'.",
+     "tipo": "relato_comunidade",
+     "contexto": "Modo de desenvolvimento; endpoints /v1/search e /v1/me (nenhuma resposta cita /me/player, currently-playing ou queue); setembro e outubro de 2026. Há um relato de polling do estado de reprodução a cada 3 s, sem data nem resultado.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/forum/en/discussion/7508852/web-api-quota-updates-for-development-mode",
+       "data": "2026-12-05",
+       "resumo": "Tópico oficial do anúncio, com 23 respostas, nenhuma da Spotify e nenhuma resposta aceita. Desenvolvedores pedem números, período de reset e buckets. As respostas aparecem sem data na página capturada."
+      },
+      {
+       "url": "https://community.spotify.com/forum/en/discussion/7559905/v1-search-returns-429-quota-exceeded-while-playlist-creation-still-works",
+       "data": "2026-12-05",
+       "resumo": "Lido só via resumo da busca: em outubro de 2026, /v1/search retornava 429 QUOTA_EXCEEDED enquanto criar playlist e adicionar faixas ainda funcionava."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "As respostas aparecem sem data e sem identificação de papel na página capturada, o que dá confiança baixa; o caso Venuvo tem datas internas. O tópico 7559905 é coerente com 'quota buckets'. Inferência de baixa confiança: o PR #19 viu a cota voltar às 16:04 UTC (11:04 UTC-5) e o bloqueio do Venuvo terminava às 16:10 UTC. Isso sugere um reset diário perto de 16:00 UTC, mas são só 2 pontos."
+    }
+   ],
+   "lacunas": [
+    "A Spotify não publica número de limite de taxa nem de cota. Faltam o tamanho de cada bucket, o período e o horário do reset, a lista de buckets e em que bucket ficam currently-playing, player e queue. Também falta saber se o 429 de cota traz Retry-After. Sem isso, não dá para responder com fonte primária quantas req/s o polling aguenta.",
+    "Não achei quando a cota por buckets do modo de desenvolvimento foi criada. O changelog de julho de 2026 indica que antes ela era contada por Client ID, mas os textos oficiais de fevereiro, março e maio de 2026 não falam em cota. Também não está claro se o modo de cota estendida tem cota.",
+    "O índice do blog (https://developer.spotify.com/blog) retornou 404, e a lista de posts depois de agosto de 2026 depende de busca. Não abri o post de abril de 2025 sobre critérios de cota estendida (dia não conferido) nem o post de fevereiro de 2025 citado em 06/02/2026. O changelog de março de 2026 e o guia de migração só foram vistos via resumo de busca.",
+    "O tópico oficial do fórum não mostra data nem papel dos autores nas respostas, e a Spotify não respondeu nele. O tópico 'February 2026 Spotify for Developers update: thread' não foi lido.",
+    "Não achei nova data para as mudanças de acesso a endpoints das integrações existentes, adiadas em 09/03/2026. O orçamento de 12 consultas foi usado inteiro."
+   ],
+   "alertas": [
+    "No modo de desenvolvimento, o teto prático do LetrasPIP tende a ser a cota diária da conta, e não a janela de 30 s. No único relato datado e com contexto (https://github.com/mase1981/uc-intg-spotify/pull/19, outubro de 2026, consulta em 05/12/2026), ≈0,2 req/s contínuos já esgotavam a cota. Para comparar, 1 req/s contínuo dá 86.400 chamadas/dia, e o app consulta 3 endpoints. Inferência de baixa confiança, porque não se sabe se os três dividem bucket.",
+    "Tratar o 429 em dois casos. Com reason QUOTA_EXCEEDED, suspender todo o polling: há relatos de bloqueio por horas, até ≈22 h. Sem reason, respeitar o Retry-After, normalmente em segundos. Manter o polling em ritmo cheio depois de um 429 só piora o quadro (PR #19). A cota é única para todos os apps em modo de desenvolvimento da conta e, pelo texto oficial, para todos os usuários deles.",
+    "Expiração de refresh token, lida só via resumo de busca (https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration, consulta em 05/12/2026). Desde 18/06/2026 para apps novos e 20/07/2026 para existentes, o refresh token expira 6 meses após a autorização; renovar o access token não estende o prazo, e token vencido retorna 400 invalid_grant. Não é mudança de limite, mas afeta um app de polling contínuo.",
+    "Os campos removidos em fevereiro de 2026 (popularity, available_markets e linked_from em Track) também somem das respostas de currently-playing e queue (inferência a partir do changelog). Se o LetrasPIP lê algum deles, precisa de fallback.",
+    "Datas divergentes: o post de cota diz 'Posted July 23, 2026' e a URL tem 2026-07-23, mas segundo o resumo da busca a página Community do portal o lista em 13/08/2026. Usei 23/07/2026."
+   ]
+  },
+  "verifica:codigo:1": {
+   "veredito": "corrigido",
+   "valor_corrigido": "A contagem está certa: 1 requisição à Web API por ciclo. O que muda é a URL. Na prática, ela sai como GET /v1/me/player/currently-playing?market=from_token&additional_types=track,episode, porque o app não pede o escopo user-read-private e por isso nunca obtém o país.",
+   "detalhe": "A contagem de 1 requisição por ciclo se sustenta, mas a URL está errada como escrita. Li o commit 532ef8c com a árvore limpa em 05/12/2026.\n\n1) O que o código confirma. Todas as linhas citadas conferem: spotify.rs 150 (ensure_valid_token), 152-155 (estratégia 1 com retorno antecipado em Ok(Some)), 217-221 (URL), 226-233 (GET) e 257-262 (200 com item: converte e retorna). Para faixa do catálogo, as structs (39-78) só exigem campos comuns do TrackObject, então a conversão deve passar. Isso não foi testado em execução.\n\nQuem controla o ciclo é o frontend (file:///Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts#L356-L499):\n- A linha 361 chama get_current_track uma vez por volta.\n- get_sync_state (linha 374) é local (sync_engine.rs 248) e não acessa a rede.\n- A busca de letra usa o cliente de letras (sync_engine.rs 285 e 332), não o Spotify. Nenhum arquivo Rust além de spotify.rs, nem o frontend, contém api.spotify.com.\n- A linha 498 espera 1000 ms depois que a volta termina.\n\nNo caso (a), portanto, há 1 GET à Web API por ciclo, o que dá menos de 1 por segundo e menos de 30 por janela de 30 s. O valor polling_interval_ms = 100 (config.rs 50) só é usado por start_polling (spotify.rs 471-504), que nunca é chamado (lib.rs 146). Não deve ser lido como 10 requisições por segundo.\n\n2) Correção da URL. A linha 217 usa user_country e, se ele estiver vazio, \"from_token\". user_country só é preenchido em initialize (112-118) quando GET /v1/me devolve o campo \"country\". A referência oficial desse endpoint diz que esse campo só vem com o escopo user-read-private. O app pede apenas user-read-playback-state, user-read-currently-playing e user-read-recently-played (linha 615). No primeiro login pelo navegador, ele nem chama /v1/me. Por isso, na prática, a URL sai com market=from_token.\n\nIsso não muda a contagem e não deve gerar erro. A página oficial de Track Relinking diz que from_token é um valor válido, exige token de usuário e equivale a informar o país do usuário. Há uma exceção que não conferi: se o token vier do cache do Spotipy (linhas 740-762) com o escopo user-read-private, o país entraria na URL. Não abri esse arquivo porque ele contém credencial.\n\n3) Ressalvas que não derrubam a afirmação, que fala só da Web API:\na) Renovação do token. Quando o token passa de expires_in − 300 s (linhas 27-35), ensure_valid_token faz um POST a accounts.spotify.com/api/token (657-700). Segundo https://developer.spotify.com/documentation/web-api/concepts/access-token (consultada em 05/12/2026), o token vale 3600 s. Então, cerca de uma vez a cada 55 min, um ciclo faz 1 POST ao serviço de contas além do GET à Web API.\nb) Em modo de desenvolvimento, o React.StrictMode (src/main.tsx 6) duplica só a primeira volta.\n\n4) Sobre a observação da afirmação:\n- Episódio: bate com a referência oficial do currently-playing (https://developer.spotify.com/documentation/web-api/reference/get-the-users-currently-playing-track, consultada em 05/12/2026). Ela diz que item é TrackObject ou EpisodeObject e \"Can be null\". Como o episódio não tem artists nem album, a linha 258 falha e o erro é ignorado na 153. São 3 requisições se recently-played devolver uma faixa. Se não devolver, entram duas consultas a devices (168 e 172-176) e, com a lista vazia, mais um currently-playing (188-194), chegando a 6.\n- Item nulo, como num anúncio: o efeito é o mesmo, mas o mecanismo é outro. A linha 258 desserializa sem erro, porque item é Option. A 259 não encontra item e a função devolve Ok(None) na 280.\n- Faixa local: é plausível, porque id é String (linha 48) e não aceita nulo, mas não há fonte oficial conferida.\n\n5) Lacunas fora do caso (a):\n- Em resposta 401, as linhas 244-248 retornam antes do match. Por isso o ramo que renovaria o token (267-272) nunca roda.\n- Nesse caso, cada ciclo faz 5 requisições: currently-playing, player, recently-played e devices duas vezes. Isso continua até o frontend chamar force_refresh_token depois de 10 ciclos sem faixa (useTauri.ts 472-478).\n- Isso pode acontecer ao reiniciar o app com um token salvo antigo: obtained_at não é gravado (linhas 22-23), e a linha 107 trata o token como recém-obtido.\n- Não há chamada a /me/player/queue em src-tauri/src nem em src neste commit, ao contrário do que diz a descrição do projeto.\n- Nada foi testado em execução, porque a regra proíbe chamar a API. Usei 4 consultas na web.",
+   "fontes": [
+    {
+     "url": "file:///Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs#L134-L281",
+     "data": "2026-12-05",
+     "resumo": "As linhas citadas conferem (150, 152-155, 217-221, 226-233, 257-262). A linha 217 usa user_country ou, se vazio, from_token. A linha 615 pede escopos sem user-read-private. As linhas 244-248 impedem que o ramo 401 com renovação (267-272) rode."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/reference/get-current-users-profile",
+     "data": "2026-12-05",
+     "resumo": "Documentação oficial: o campo country de GET /me só vem se o usuário aprovou o escopo user-read-private. A página marca o campo como obsoleto."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/track-relinking",
+     "data": "2026-12-05",
+     "resumo": "Documentação oficial: os valores válidos de market são códigos ISO 3166-1 alfa-2 e from_token. from_token exige token de usuário e equivale a informar o país do usuário."
+    }
+   ]
+  },
+  "verifica:comunidade:3": {
+   "veredito": "corrigido",
+   "valor_corrigido": "5.348 s (≈1,5 h) em 23/10/2026, com reason QUOTA_EXCEEDED explícito. 44.565 a 52.173 s (≈12,4 a 14,5 h) no log de produção registrado até 22/11/2026, sem reason lido nesse caminho. 68.167 s (≈18,9 h) num post de 16/07/2026, com a data só nos metadados da página e sem reason. Só o primeiro caso aparece ligado à cota de forma explícita.",
+   "detalhe": "Usei 6 consultas:\n- as issues #29 e #718 inteiras, pela API pública do GitHub e sem autenticação;\n- o único comentário da #29;\n- a página do fórum, uma vez pelo WebFetch e duas no HTML bruto.\n\nNão chamei a API do Spotify, não usei credenciais e não mexi no repositório.\n\n**O que se confirma**\n- As três fontes existem e trazem os números literalmente: 5.348 s ≈ 1,49 h; 44.565 s ≈ 12,4 h; 52.173 s ≈ 14,5 h; 68.167 s ≈ 18,9 h.\n- A #29 foi aberta em 2026-10-23T21:08:52Z e o 429 é do mesmo dia.\n- A #718 foi aberta em 2026-11-22T17:38:58Z, com \"gemessen 2026-11-22, Prod\".\n\n**Correções**\n1. O post do fórum tem data. Ela não aparece na tela, mas o HTML traz dateCreated, dateInserted e dateLastComment iguais a 2026-07-16T16:47:00Z, com countComments 0. Logo, os três casos são de 2026. Ressalva: não consegui imprimir o trecho em volta do campo, porque o grep deu erro. A ligação com o post vem dos nomes dos campos e de ser a única data de discussão na página. Confiança média-alta.\n2. A ligação com a cota só é explícita na #29 (reason QUOTA_EXCEEDED). Na #718, os 44.565 a 52.173 s vêm do log de crawl.rs::get_paged, e o próprio texto diz que esse caminho não avalia o reason. A ligação com a cota é contexto do autor e não aparece no log. No fórum não há reason nem menção a cota, só o modo de desenvolvimento declarado.\n3. Os ≈10 req/s da #718 saem da configuração (10 requisições por passada e espera de 1 s), não de tráfego medido. O log cobre \"26 Hits in 48 h\", então nem todo Retry-After é necessariamente do dia 22.\n4. Nenhum caso envolve endpoint do player nem informa intervalo de polling. A #29 não cita endpoint nem no comentário, que só remete à #30. A faixa de 13 a 48 h da #29 é relato de terceiros sem fonte.\n5. Redação: o Retry-After continua em segundos. O que foge do comum é a ordem de grandeza, de horas.\n\nTudo isso é relato de desenvolvedores, não publicação da Spotify. Nenhuma das três fontes tem resposta da Spotify.\n\n**Lacunas**\n- O endpoint e a taxa que levaram ao 429 da #29.\n- Se os 429 do log da #718 eram QUOTA_EXCEEDED.\n- O trecho do HTML do fórum em volta do campo de data.",
+   "fontes": [
+    {
+     "url": "https://github.com/kuhndj67/spotify-companion/issues/29",
+     "data": "Aberta em 2026-10-23T21:08:52Z; lida na íntegra, com o único comentário, via API pública do GitHub em 2026-12-05",
+     "resumo": "Texto literal: 'On 2026-10-23 a single direct request showed both: 429, Retry-After: 5348 (about 1.5 hours), reason QUOTA_EXCEEDED'. Chama QUOTA_EXCEEDED de cota do modo de desenvolvimento. Não cita endpoint nem intervalo de polling. 'Other developers report lockouts of 13–48 hours' é relato sem fonte. O comentário só remete à #30. Confiança média-alta."
+    },
+    {
+     "url": "https://github.com/momokli/momos-music-manager/issues/718",
+     "data": "Aberta em 2026-11-22T17:38:58Z ('gemessen 2026-11-22, Prod'); lida na íntegra via API pública do GitHub em 2026-12-05",
+     "resumo": "Em alemão. O '~10 Requests/s' é derivado da configuração. O 'Retry-After (44.565–52.173 s im Log)' vem de crawl.rs::get_paged, que não lê o reason. Registra 26 hits em 48 h. Cita QUOTA_EXCEEDED como o que distingue os dois tipos de 429 e propõe pausar todas as classes, inclusive Now-Playing. Endpoints de álbuns e artistas, não do player. Confiança média."
+    },
+    {
+     "url": "https://community.spotify.com/forum/en/discussion/7502369/spotify-api-returning-extremely-high-retry-after-value-68167-seconds-in-development-mode",
+     "data": "Data não exibida; o HTML indica 2026-07-16T16:47:00Z (dateCreated, dateInserted, dateLastComment); consultado em 2026-12-05",
+     "resumo": "Postado por pizzapete7, em modo de desenvolvimento declarado: 'HTTP 429 Too Many Requests Retry-After: 68167' ao enriquecer ≈40 mil faixas pelos endpoints de faixa e artista, sem caminho exato. Não cita reason nem QUOTA_EXCEEDED. countComments 0, sem resposta nem da Spotify. Confiança média."
+    }
+   ]
+  },
+  "verifica:comunidade:1": {
+   "veredito": "corrigido",
+   "valor_corrigido": "≈1.260 req/h no total (≈0,35 req/s). Os ≈30.000 req/dia são só a extrapolação dessa taxa para 24 h. A taxa foi medida em 21/10/2026, das 14:01 às 17:01 BST, depois do bloqueio. Nas horas livres foram 1.135 a 1.143/h em GET /v1/me/player e 118 a 120/h em GET me/library/contains. Os valores 928 e 99 são da hora que teve 12 min bloqueados. A cota acabou cerca de 22 h depois do reset. O autor estima a cota em 25.000 a 28.000 req/dia por conta de desenvolvedor (≈27.700 em 22 h), e não em 30.000; essa estimativa nunca foi medida. Retry-After: 17.867, 17.134 e 15.797 s (≈4 h 58 min, 4 h 46 min e 4 h 23 min). Os três são do mesmo bloqueio de 20/10/2026 e fazem uma contagem regressiva até ≈14:12:30 BST (≈13:12 UTC). Em 21/10 o bloqueio inteiro durou ≈1 h 55 min (12:17:48 a 14:13:02 BST). Depois da correção, o plugin fez 120 a 134 req/h (≈0,033 a 0,037 req/s): foram 4.899 requisições em ≈40 h, sem 429.",
+   "detalhe": "Usei 5 consultas (o limite era 6), todas em 05/12/2026 e sem credenciais. Li as issues #12, #15 e #11 e o PR #13 pela API pública do GitHub, sem autenticação, e o post oficial da Spotify de 23/07/2026.\n\nO QUE SE CONFIRMA (conferido no texto original):\n- Autor web-engineer; plugin 1.3.0, macOS, Loupedeck CT.\n- O PlayerStateCache consulta /me/player a cada 3 s.\n- Na #12: 'HTTP/2 429 / retry-after: 17867'.\n- No PR #13: o log 'Retry-After 17134 s'.\n- No comentário de 20/10 na #12: 'Retry-After 15797 s', com fim às 14:12:31.\n- O corpo {\"error\":{\"status\":429,\"message\":\"Too many requests\",\"reason\":\"QUOTA_EXCEEDED\"}} foi registrado em 21/10 às 14:01:44.\n- Primeiro 429 'about 08:54 BST' em 20/10 e às 12:17:48 BST em 21/10. Os bloqueios acabaram às 14:12:31 e às 14:13:02 BST, ou seja, ≈13:12 UTC (o BST é UTC+1 até 25/10).\n- Contagens por hora em 21/10, com o Spotify aberto e o Mac acordado: 928, 1.143 e 1.135 em me/player; 99, 120 e 118 em library/contains. O autor resume: 'about 1,260 an hour, or roughly 30,000 a day'.\n- A #15 (https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15, consultada em 05/12/2026) foi aberta em 21/10/2026 às 16:20:03 UTC com o título citado. Foi fechada 4 min depois como duplicata da #12.\n- O post da Spotify confirma duas coisas: o reason QUOTA_EXCEEDED indica cota esgotada, e a cota é por conta. O post não dá número, período nem horário de reset. Por isso 'diária' e '13:12 UTC' são inferências tiradas de dois bloqueios.\n\nCORREÇÕES:\n(1) A data 07/10 está errada. A #11 (https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/11, aberta em 06/10/2026 às 21:50:47 UTC, consultada em 05/12/2026) mostra os 429 na noite de 06/10. Na época, o autor atribuiu esses 429 a reinícios seguidos, que paginavam a biblioteca inteira. Não registrou o corpo com o reason nem o Retry-After. Tratar esse episódio como esgotamento de cota em 7/10 é uma leitura posterior, feita na #15. Confiança baixa.\n(2) '≈30.000 req/dia esgotaram a cota' não se sustenta. Os 30.000 são a taxa extrapolada para 24 h, e a cota acabou antes disso. O próprio autor estima a cota em 25.000 a 28.000 por dia e diz que é estimativa. Ela nunca foi medida, porque depois da correção não houve outro 429. A taxa foi medida depois do bloqueio de 21/10, e o autor supôs que era a mesma nas 22 h anteriores. Só que o #13 rodava desde 20/10 às 09:49, e com ele o polling cai para 15 s quando não há dispositivo ativo. Pelo meu cálculo, a 1.260/h o 429 de 20/10 (≈18 h 42 min depois do reset presumido) corresponderia a ≈23.600 requisições, e o de 21/10 (≈22 h 05 min) a ≈27.800. Os dois números não batem. Então a taxa não foi constante ou houve outro consumo, e a cota pode ser menor que 25.000.\n(3) Os três Retry-After vêm do mesmo bloqueio de 20/10 e contam para trás até o mesmo fim, ≈14:12:30 BST: 17.867 s ≈ 09:14:44, 17.134 s ≈ 09:26:56 e 15.797 s ≈ 09:49:14 BST. O Retry-After mede o tempo que falta até o reset; não é uma punição de duração fixa. Em 21/10 o bloqueio inteiro durou ≈1 h 55 min, e às 14:01:44 faltavam ≈11 min, pelo horário de fim. O corpo com QUOTA_EXCEEDED só foi registrado em 21/10. Para 20/10, a cota é uma inferência pelo mesmo horário de fim.\n(4) A afirmação omite um ponto. Pelo post da Spotify, todos os Client IDs da conta dividem a mesma cota, e o relato não descarta o consumo de outros apps do mesmo desenvolvedor. Detalhe menor: o header em minúsculas é regra do próprio HTTP/2 (RFC 9113), não algo específico da Spotify.\n\nDADO EXTRA: com a correção (#16), o plugin fez 120 a 134 req/h. Foram 4.899 requisições em ≈40 h, passando por um reset, sem nenhum 429 (comentário de 23/10/2026 na #12).\n\nCONFIANÇA: alta para o que o relato diz; média para usar o relato como medida do tamanho da cota (um desenvolvedor, uma conta, dois bloqueios).\n\nLACUNAS:\n- A Spotify não publica o tamanho nem o período da cota.\n- O reset foi observado em só dois dias.\n- O tráfego da noite de 20 para 21/10 não foi medido.\n- Não li o código do plugin. Mesmo assim, o intervalo de 3 s bate com o log e com 1.135 a 1.143 chamadas por hora (≈1 a cada 3,15 s).",
+   "fontes": [
+    {
+     "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12",
+     "data": "Aberta em 2026-10-20 (08:17:30 UTC), fechada em 2026-10-22, comentários até 2026-10-23; consultada em 2026-12-05 pela API pública do GitHub, sem autenticação",
+     "resumo": "Autor web-engineer, plugin 1.3.0, macOS, Loupedeck CT, /me/player a cada 3 s. Registra 'HTTP/2 429 retry-after: 17867' e, em 20/10, 'Retry-After 15797 s' com fim às 14:12:31. Em 21/10, o corpo com reason QUOTA_EXCEEDED às 14:01:44. Primeiro 429 ≈08:54 BST (20/10) e às 12:17:48 BST (21/10); fim às 14:12:31 e às 14:13:02 BST. Contagens de 1.033, 1.267 e 1.253 req/h (≈1.260/h, ≈30.000/dia). O autor estima a cota em 25.000 a 28.000/dia. Depois da correção, 4.899 requisições em ≈40 h, a 120 a 134/h, sem 429."
+    },
+    {
+     "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/pull/13",
+     "data": "Aberto em 2026-10-20 (08:19:52 UTC), merge em 2026-10-22 (12:26:38 UTC); consultado em 2026-12-05 pela API pública do GitHub, sem autenticação",
+     "resumo": "No teste real, um 429 de /v1/me/player trouxe 'retry-after: 17867', e o log registrou 'no requests until 14:12:30 (Retry-After 17134 s)'. Diz que a Spotify envia 'retry-after' em minúsculas pelo HTTP/2 e que a biblioteca lê 17867 como 4 h 57 min."
+    },
+    {
+     "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+     "data": "Publicado em 2026-07-23; consultado em 2026-12-05",
+     "resumo": "Fonte primária. No modo de desenvolvimento, a cota passou a ser contada por conta de desenvolvedor: todos os Client IDs (agora até 25) dividem uma única cota. Quando a cota se esgota, o 429 traz um JSON com \"reason\": \"QUOTA_EXCEEDED\", que separa cota de limite de taxa. O post não informa tamanho, período nem horário de reset."
+    }
+   ]
+  },
+  "verifica:mudancas:2": {
+   "veredito": "confirmado",
+   "valor_corrigido": "Mantido, sem correção numérica: Premium obrigatório para o dono do app; 1 Client ID por desenvolvedor, que subiu para 25 no post de 23/07/2026; até 5 usuários autorizados por Client ID. Vale desde 11/02/2026 para Client IDs novos e desde 09/03/2026 para os existentes. Pelo guia de migração, os apps existentes mantêm o que já tinham (vários Client IDs ou mais de 5 usuários), e os limites só impedem criar ou adicionar novos. A atualização de 9 de março adiou só a mudança de endpoints das integrações existentes, sem nova data. O post de fevereiro não muda limite de taxa, cota nem 429. Já o post de 23/07/2026 passou a contar a cota por conta de desenvolvedor, compartilhada entre os Client IDs, e acrescentou ao corpo do 429 o campo 'reason': 'QUOTA_EXCEEDED'. Nenhum dos dois publica números.",
+   "detalhe": "A afirmação se sustenta: todos os números e datas aparecem literalmente em fontes oficiais da Spotify. Usei 6 de 6 consultas: o post de fevereiro duas vezes (WebFetch e HTML bruto, para ter o texto literal), o post de julho uma vez, o guia de migração duas vezes e uma busca. Não li código, não abri o .env e não chamei a API.\n\nO QUE SE CONFIRMA (post de fevereiro, texto literal):\n- 'Posted February 6, 2026'.\n- 'Starting Wednesday, 11 February, all newly created Development Mode Client IDs...', com estas regras: 'Development Mode use will require a Spotify Premium account', 'Developers will be limited to one Development Mode Client ID', 'Each Client ID will be limited to up to five authorized users' e 'API access will be limited to a smaller set of supported endpoints'.\n- Para os apps existentes: 'From March 9, these same requirements will also apply to all existing Development Mode integrations'.\n- A atualização se chama 'March 9: Postponed endpoint access changes for existing integrations'. Ela diz que Premium, teto de usuários e 1 Client ID 'will take effect as planned' e não dá nova data ('We will share further details on updated timelines').\n- No texto não aparecem 'rate limit', 'requests', '429' nem 'Retry-After'. 'quota' só aparece no link para a mudança de 2025 nos critérios de cota estendida.\n- O post não cita os endpoints do player.\n- O guia confirma as datas 'February 11, 2026' e 'March 9, 2026' e a tabela com 1 Client ID e 5 usuários por app.\n\nFONTE QUE FALTAVA: a fonte citada não comprova o '25 em 23/07/2026'. Quem comprova é o post 'Web API quota updates for Development Mode' ('Posted July 23, 2026', 'Client ID limit increased from 1 to 25 per developer account'). O guia repete, literalmente: 'As of July 2026, the Client IDs per developer limit has been increased to 25.'\n\nPRECISÕES OFICIAIS QUE A AFIRMAÇÃO OMITE:\n1. Apps existentes mantêm o que tinham. O guia diz: 'Existing apps are grandfathered: If you already have multiple Client IDs or more than 5 users, you will retain them. These limits only restrict what you can create or add going forward.' A página não diz quando esse trecho foi incluído.\n2. O Premium exigido é o do dono do app. Se a assinatura vencer, o app para de funcionar e só volta quando ela for renovada. No LetrasPIP, isso apareceria como falha no polling.\n3. Relevante para a pergunta do dono: o post de 23/07/2026 mudou a cota e o 429. Ele diz 'Quota counting is now per developer account, not per Client ID', e o 429 passou a ter corpo JSON com 'reason': 'QUOTA_EXCEEDED', que separa cota de limite de taxa. O post não publica números de cota, de taxa nem de janela, e não cita Retry-After. Portanto, 'não muda taxa, cota nem 429' vale só para o post de fevereiro.\n4. Há uma divergência entre fontes oficiais: a tabela de datas do guia ainda diz que, em 09/03/2026, os apps existentes foram migrados às novas restrições, sem mencionar o adiamento dos endpoints.\n\nRELATO DE TERCEIRO (confiança baixa, página não aberta): o resumo da busca cita um usuário do fórum da Spotify Community que, no dia do anúncio, ainda não conseguia criar um segundo app.\n\nLACUNAS:\n- Não li os changelogs de março, maio e julho de 2026. Por isso não sei se saiu depois uma nova data para a mudança de endpoints das integrações existentes.\n- Não li a lista de endpoints do changelog de fevereiro (é o achado seguinte). O guia não põe /me/player, /me/player/currently-playing nem /me/player/queue entre os removidos, mas também não diz que continuam disponíveis.\n- O post de julho foi lido só pelo WebFetch, que resume a página. O 25 e a data de julho foram confirmados literalmente pelo guia. As citações sobre cota e 429 dependem dessa única leitura.\n\nO tipo 'oficial_publicado' e a confiança 'alta' estão adequados.",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security",
+     "data": "2026-12-05",
+     "resumo": "Oficial, 'Posted February 6, 2026'. Citações literais: 'Starting Wednesday, 11 February' (Client IDs novos), 'require a Spotify Premium account', 'limited to one Development Mode Client ID', 'limited to up to five authorized users', 'smaller set of supported endpoints' e 'From March 9' (existentes). Atualização: 'March 9: Postponed endpoint access changes for existing integrations', sem nova data. Não cita rate limit, 429 nem Retry-After."
+    },
+    {
+     "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+     "data": "2026-12-05",
+     "resumo": "Oficial, 'Posted July 23, 2026'. Diz 'Client ID limit increased from 1 to 25 per developer account' e 'Quota counting is now per developer account, not per Client ID'. O 429 passa a ter corpo JSON com 'reason': 'QUOTA_EXCEEDED'. Não traz números de cota, de taxa nem de janela. Lido pelo WebFetch, que resume a página."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide",
+     "data": "2026-12-05",
+     "resumo": "Oficial, página sem data. Prazos: 'February 11, 2026' (apps novos) e 'March 9, 2026' (existentes). O Premium é do dono, e o app para se ele vencer. Tabela 'New apps': 1 Client ID e 5 usuários por app. 'As of July 2026 ... increased to 25.' 'Existing apps are grandfathered: If you already have multiple Client IDs or more than 5 users, you will retain them.' Só recomenda 'Limit API calls to avoid hitting rate limits', sem número."
+    }
+   ]
+  },
+  "verifica:mudancas:1": {
+   "veredito": "confirmado",
+   "valor_corrigido": "O núcleo se mantém. No modo de desenvolvimento, o limite de Client IDs por conta de desenvolvedor passou de 1 para 25. A cota passou a ser contada por conta, e não mais por Client ID, e todos os Client IDs da conta dividem os mesmos 'quota buckets'. Esses buckets agrupam endpoints, e a Spotify não publica a lista. O 429 de cota estourada traz o corpo {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. Nenhuma fonte publica número de requisições, janela, reset ou Retry-After. Uma ressalva: 23/07/2026 é a data de publicação do post, e nenhuma das fontes dá uma data de vigência explícita.",
+   "detalhe": "Fiz 6 consultas em 05/12/2026: 4 leituras de página e 2 buscas restritas a developer.spotify.com. A afirmação trata só da Spotify, então não li nem alterei nada no repositório, não usei credenciais e não chamei a API.\n\nO QUE SE SUSTENTA, EM FONTE PRIMÁRIA:\n1. O post 'Web API quota updates for Development Mode' traz 'Posted July 23, 2026'. Frases literais: 'Client ID limit increased from 1 to 25 per developer account.'; 'Quota counting is now per developer account, not per Client ID.'; 'Previously, the API quota for Development Mode was counted per app.'. No TL;DR está, literalmente, 'All your Development Mode Client IDs share a single quota.', a mesma citação da afirmação. O post só menciona o campo \"reason\": \"QUOTA_EXCEEDED\"; o JSON completo não aparece nele.\n2. O changelog 'Web API Changelog - July 2026' não traz o dia. Frases literais: 'API quotas for development mode are now counted per developer account rather than per Client ID.'; 'If you have multiple Client IDs in development mode, they will share the same quota buckets.'; '[CHANGED] Client IDs per developer — Increased from 1 to 25.'. O corpo do 429 é idêntico ao da afirmação, inclusive a grafia 'Too many requests'. Vem depois de 'When a user's quota has been exceeded', o que confirma a ambiguidade apontada na observação.\n3. A página Quota modes traz o mesmo corpo do 429. Ela diz que o sistema 'limits the number of requests made through development mode apps that belong to a single developer account'. Isso desfaz a ambiguidade de 'a user's quota' a favor da conta de desenvolvedor.\n4. Nenhuma das três páginas publica número de requisições, janela, reset ou cota diária. Nenhuma menciona Retry-After nem Extended Quota Mode. A Quota modes diz: 'The specific groupings and limits are subject to change.'\n\nRESSALVAS (não derrubam o núcleo):\na) 23/07/2026 é a data de publicação, não uma data de vigência. O texto só diz 'now' e 'Going forward', e o changelog diz apenas 'July 2026'.\nb) 'Vale para as requisições de todos os endpoints' é inferência. A palavra 'endpoint' não aparece no post. A Quota modes diz 'Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit', mas não nomeia buckets, não lista endpoints e não cita /me/player, currently-playing nem queue. A frase 'os do player entram na cota da conta, em bucket não informado' é plausível, mas não está escrita em lugar nenhum.\nc) 'Cota única' quer dizer um único orçamento por conta, dividido em buckets por grupo de endpoints, cada um com limite próprio. Não quer dizer necessariamente um único contador para tudo.\nd) Retry-After continua sem documentação para o 429 de cota, como a observação diz. O post manda usar o campo reason para distinguir cota de rate limit, mas não informa o corpo nem o reason de um 429 por rate limit.\ne) A data 13/08/2026 da observação provavelmente pertence a outro post. Segundo o resumo da segunda busca, o post de 13/08/2026 listado na página Community parece ser 'Introducing Spotify Soloist', e não o de cota. A confiança aqui é baixa: não abri a página. A data usada na afirmação está correta.\nf) Sobre 'única mudança oficial de cota ou de 429 no período': não encontrei changelog da Web API de agosto a novembro de 2026. A lista tem só fevereiro, março, maio e julho de 2026, e no menu da Quota modes o mais recente é julho. Fevereiro mudou o acesso ao modo de desenvolvimento: Premium, 1 Client ID, 5 usuários, remoção de endpoints e limite da busca de 50 para 10. Nada disso mexeu na contagem de requisições nem no 429. Maio (campo account_id) e março (volta do external_ids) não tratam de cota. A busca não é exaustiva. Há um post 'Introducing refresh token expiration' sem data confirmada, mas ele é sobre autenticação, não sobre cota.\n\nLACUNAS: não abri a página Rate limits, o changelog de fevereiro de 2026 nem o tópico do fórum. A Spotify não publica número de requisições por segundo. Não se sabe em que bucket caem os endpoints do player, nem se o 429 de cota traz Retry-After.\n\nCONSEQUÊNCIA PARA A PERGUNTA DO DONO: criar mais Client IDs não multiplica a cota. Todos os apps da conta em modo de desenvolvimento consomem os mesmos buckets. O polling deve ler o campo reason do 429 para separar cota estourada de rate limit.",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+     "data": "2026-12-05",
+     "resumo": "Post oficial 'Web API quota updates for Development Mode', 'Posted July 23, 2026', sem data de vigência. Trechos: 'Client ID limit increased from 1 to 25 per developer account.'; 'Quota counting is now per developer account, not per Client ID.'; no TL;DR, 'All your Development Mode Client IDs share a single quota.'. Só cita \"reason\": \"QUOTA_EXCEEDED\", sem o JSON completo. Não traz número, janela, Retry-After, a palavra 'endpoint' nem Extended Quota Mode."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+     "data": "2026-12-05",
+     "resumo": "Changelog 'July 2026', sem dia. Trechos: 'API quotas for development mode are now counted per developer account rather than per Client ID.'; 'they will share the same quota buckets'; 'Client IDs per developer — Increased from 1 to 25'. Depois de 'When a user's quota has been exceeded' vem o corpo {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. Não traz número, janela, reset, Retry-After nem endpoints."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+     "data": "2026-12-05",
+     "resumo": "Diz que a cota limita as requisições de apps em modo de desenvolvimento 'that belong to a single developer account' e que 'Endpoints are grouped into quota buckets'. Acrescenta: 'The specific groupings and limits are subject to change.'. Traz o mesmo corpo do 429 com QUOTA_EXCEEDED. Não nomeia nenhum bucket, não cita endpoint do player e não traz número nem Retry-After. Página sem data de atualização."
+    }
+   ]
+  },
+  "verifica:comunidade:2": {
+   "veredito": "confirmado",
+   "valor_corrigido": "Confirmado como relato de terceiro. O autor estimou, sem medir, uma cota de 25.000 a 28.000 req/dia no modo de desenvolvimento. Essa cota vale para a conta de desenvolvedor inteira, não para cada Client ID. A estimativa vem de cerca de 1.260 req/h durante cerca de 22 h, o que dá uns 27.700. Espalhada pelas 24 h do dia, a faixa equivale a cerca de 0,29 a 0,32 req/s (cálculo desta trilha). Com GET me/player a cada 30 s (120 a 134 req/h), não houve nenhum 429: foram 4.899 requisições entre 17:24 de 21/10/2026 e 09:32 de 23/10/2026 (horário BST, cerca de 40 h 08 min). Nesse intervalo houve um reset observado por volta das 14:13 BST (cerca de 13:13 UTC) de 22/10.",
+   "detalhe": "Conferi em 2026-12-05 pela API pública do GitHub, sem login, e lendo o post oficial da Spotify (5 consultas no total). A afirmação bate com as fontes em tudo.\n\nO que as fontes dizem:\n- Issue #12: os 5 comentários são de web-engineer.\n  - Comentário de 21/10, 16:20 UTC (editado às 16:24 UTC). Texto literal: \"At this rate the quota looks to be about 25,000–28,000 a day; that is an estimate, and the next 429 will give a measured figure.\"\n  - Comentário de 22/10, 08:10 UTC. Registra 1.813 requisições em 15 h (133 + 14 × 120) e só GET me/player das 19:25 às 08:27. O log diz que o plugin \"polls every 30 s because a stateful button is bound to Toggle Like\".\n  - Comentário de 23/10, 08:36 UTC. Diz que não houve 429 desde 17:24 de 21/10: \"4,899 requests in about 40 hours, at 120–134 an hour, through the quota reset at about 14:13 BST\".\n- PR #16 (https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/pull/16): aberto e mesclado em 22/10/2026, texto editado em 23/10, consultado em 2026-12-05. Dá a janela exata: \"No 429 from 2026-10-21 17:24 to 2026-10-23 09:32\". São 40 h 08 min, cerca de 122 req/h. Os horários são locais (BST, UTC+1).\n- Issue #15 (mesmo autor, 21/10): mostra de onde sai a faixa e chama a cota de \"daily Development Mode quota\", o que confirma o modo.\n- Post da Spotify de 23/07/2026: a cota é contada por conta de desenvolvedor, e o 429 por cota traz \"QUOTA_EXCEEDED\". O post não informa tamanho, janela nem reset. Portanto, \"diária\" e o reset por volta de 13:12 UTC são observações do autor, não regra documentada.\n- As contas conferem: 25.000/86.400 = 0,289 e 28.000/86.400 = 0,324 req/s. Ninguém publicou um número medido depois. Ele não aparece nos textos de abertura de #13 a #20 (o último é de 04/12/2026) nem nos comentários da #12. O \"próximo 429\", que daria a medição, nunca veio.\n\nRessalvas da revisão (o que pesa contra o número):\n1. A faixa é uma extrapolação: supõe 1.260 req/h durante as 22 h inteiras. Mas, desde o #13, o plugin consulta só a cada 15 s quando não há dispositivo ativo. Uma madrugada parada consumiria menos, e então a cota real seria menor. Inferência minha: em 20/10 o mesmo autor levou o 429 por volta das 08:54 BST, cerca de 18,7 h depois do reset provável de 19/10. Naquela versão o plugin fazia no máximo umas 1.320 req/h, ou seja, no máximo uns 24.700 pedidos, e o relato original diz que o Mac dormiu naquela noite. Isso fica abaixo de 25.000, a não ser que outros apps da mesma conta tenham gastado a cota. Os próprios dados dele não sustentam o piso de 25.000: trate a faixa só como ordem de grandeza.\n2. O teste de 40 h não mede o teto. Ele só mostra que cerca de 2.900 req/dia não esgotam a cota. No dia de cota de 21 para 22/10 foram cerca de 6.500, contando uns 4.000 antes da correção (cálculo meu).\n3. Quando a cota estourou, o Retry-After foi de 15.797 s e 17.867 s, ou seja, horas e não segundos (issue #12, 20/10).\n\nConfiança: alta de que o relato existe e diz exatamente isso. Baixa para o número como limite da Spotify, porque vem de uma conta e uma configuração e não houve medição do teto.\n\nImplicação para o LetrasPIP (inferência): se a cota for perto de 25 mil por dia, os 3 endpoints somados precisam ficar em média abaixo de 0,29 req/s. Na prática, cada um consultado a cada 10,4 s ou mais. Esse limite é dividido com qualquer outro app em modo de desenvolvimento da mesma conta.",
+   "fontes": [
+    {
+     "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12",
+     "data": "Comentários de 2026-10-21 16:20 UTC, 2026-10-22 08:10 UTC e 2026-10-23 08:36 UTC; consultada em 2026-12-05 (API pública do GitHub)",
+     "resumo": "Os 5 comentários são de web-engineer. Literal: 'At this rate the quota looks to be about 25,000–28,000 a day; that is an estimate, and the next 429 will give a measured figure.' Depois: 1.813 req em 15 h com polling a cada 30 s, só GET me/player à noite. Por fim: 'no 429 since the fix in #16 was installed at 17:24 on 2026-10-21. That is 4,899 requests in about 40 hours, at 120–134 an hour, through the quota reset at about 14:13 BST on 2026-10-22'. No relato inicial (20/10), o 429 de cota veio com retry-after de 17.867 s."
+    },
+    {
+     "url": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15",
+     "data": "2026-10-21 (aberta 16:20 UTC, fechada 16:24 UTC); consultada em 2026-12-05",
+     "resumo": "Mesmo autor. De onde vem a estimativa: cerca de 1.260 req/h, medidas em 3 h de 21/10 (Spotify aberto, Mac acordado), multiplicadas pelas 22 h entre o reset e o 429 seguinte, dão uns 27.700. Daí 'somewhere around 25,000–28,000 a day. This is an estimate'. O 429 trazia o motivo QUOTA_EXCEEDED. O reset foi observado por volta de 13:12 UTC ('observed, not documented'). Desde o #13, o plugin consulta só a cada 15 s quando não há dispositivo ativo."
+    },
+    {
+     "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+     "data": "Publicado em 2026-07-23; consultado em 2026-12-05",
+     "resumo": "Fonte primária da Spotify ('Web API quota updates for Development Mode'): 'Quota counting is now per developer account, not per Client ID'. O 429 por cota traz 'reason': 'QUOTA_EXCEEDED', o que permite separar cota de limite de taxa. O post não informa tamanho da cota, janela nem horário de reset, e não menciona Retry-After."
+    }
+   ]
+  },
+  "verifica:mudancas:3": {
+   "veredito": "corrigido",
+   "valor_corrigido": "GET /me/player, GET /me/player/currently-playing e GET /me/player/queue estão em 'Endpoints still available' no changelog de fevereiro de 2026. Porém, no código atual, o LetrasPIP chama só currently-playing e /me/player, além de /me/player/devices e /me/player/recently-played, que também continuam disponíveis; /me/player/queue não aparece. Remoções em todas as respostas, objeto Track: popularity, available_markets e linked_from. A remoção de external_ids foi revertida em março de 2026, e é a única reversão. Busca: limit máximo caiu de 50 para 10, e o padrão, de 20 para 5. O changelog de fevereiro não muda o limite de taxa e não fala de cota nem de 429. Quem trata disso é o changelog de julho de 2026: no modo de desenvolvimento, a cota passa a ser contada por conta de desenvolvedor e é compartilhada entre os Client IDs, e o 429 traz reason 'QUOTA_EXCEEDED'. Nenhum valor é publicado.",
+   "detalhe": "Tudo o que a afirmação diz sobre a Spotify se confirma em fonte primária, lida diretamente em 05/12/2026.\n\nO que se confirma:\n(1) Changelog de fevereiro: os três endpoints estão no grupo Player (15 itens) de 'Endpoints still available', com a frase 'These endpoints remain available, but the changes mentioned above still apply to them'. As remoções valem 'for their occurances in all responses' (grafia do original). No Track saem available_markets, linked_from e popularity. Na Busca, o limit máximo cai de 50 para 10, e o padrão, de 20 para 5 (este a afirmação omite). A página não traz dia. Ela não menciona rate limit, cota, 429 nem Retry-After, e também não diz 'modo de desenvolvimento'. A data 06/02/2026 vem só do endereço do post (/blog/2026-02-06-update-on-developer-access-and-platform-security), que não li.\n(2) O alcance no modo de desenvolvimento vem do guia de migração, agora lido diretamente e não só via resumo de busca: 'Apps in extended quota mode are not affected by any of the changes described in this guide'.\n(3) Changelog de março de 2026 (https://developer.spotify.com/documentation/web-api/references/changes/march-2026, consultado em 05/12/2026): só reverte external_ids de Album e Track ('This field was previously marked as removed in the February 2026 changelog but will continue to be available').\n(4) Changelog de maio de 2026 (https://developer.spotify.com/documentation/web-api/references/changes/may-2026, consultado em 05/12/2026): só acrescenta account_id em User. Nenhum dos dois toca nos endpoints do player nem no limite de taxa.\n\nO que corrijo:\n(a) Código, somente leitura, branch main com a árvore limpa. Em /Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs aparecem currently-playing (linhas 189 e 219), /me/player (288), /me/player/devices (173 e 405) e /me/player/recently-played (354). Uma busca literal por 'me/player' em src-tauri/src e em src não encontrou /me/player/queue. Logo, 'três endpoints usados pelo LetrasPIP' não bate com o código atual. Ainda assim, todos os endpoints do player que o código chama estão na lista dos mantidos.\n(b) 'Nenhuma mudança de limite' vale só para o limite de taxa no changelog de fevereiro. O guia mudou limites do app: 1 Client ID por desenvolvedor, elevado para 25 em julho de 2026, e 5 usuários por app. Apps existentes que já tinham mais Client IDs ou usuários os mantêm. O guia também recomenda, sem número: 'Limit API calls to avoid hitting rate limits'. Já o changelog de julho de 2026 mexe em cota e 429 no modo de desenvolvimento. Isso pesa na resposta ao dono.\n\nPonto da observação resolvido em parte: o guia marca 09/03/2026 como a data em que 'Existing Development Mode apps are migrated to new restrictions' e não fala em adiamento. A exceção para apps existentes cobre apenas Client IDs e usuários. Portanto, hoje as remoções de campos devem valer também para apps criados antes de 11/02/2026. É inferência, porque o cronograma não lista quais restrições entram.\n\nLacunas:\n(i) A busca no código não pega URLs montadas em pedaços. Não rodei outra por causa do limite de 6 consultas.\n(ii) O changelog de julho não diz se 'a user's quota' se refere ao desenvolvedor ou ao usuário final, não publica valores e não menciona Retry-After.\n(iii) Não li o post de 06/02/2026.\n\nConsultas usadas: 6 (5 páginas oficiais e 1 busca local).",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/references/changes/february-2026",
+     "data": "2026-12-05",
+     "resumo": "Lida diretamente. O grupo Player de 'Endpoints still available' inclui GET /me/player, /me/player/currently-playing, /me/player/queue, /me/player/devices e /me/player/recently-played, com 'These endpoints remain available, but the changes mentioned above still apply to them'. As remoções valem 'in all responses'. Track: available_markets, linked_from e popularity removidos; external_ids marcado 'Reverted — See March 2026 changelog'. Busca: limit máximo de 50 para 10 e padrão de 20 para 5. Sem dia; não cita rate limit, cota, 429, Retry-After nem modo de desenvolvimento."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide",
+     "data": "2026-12-05",
+     "resumo": "Lido diretamente. 'Apps in extended quota mode are not affected by any of the changes described in this guide'; 'Development Mode apps: This guide is for you'. Cronograma: 11/02/2026 para apps novos e 09/03/2026 para apps existentes ('migrated to new restrictions'). Apps existentes mantêm apenas Client IDs e usuários além do limite. Sobre taxa, só 'Limit API calls to avoid hitting rate limits', sem número; não cita 429 nem Retry-After."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+     "data": "2026-12-05",
+     "resumo": "Lido diretamente. 'API quotas for development mode are now counted per developer account rather than per Client ID'; os Client IDs 'share the same quota buckets'. O 429 por cota excedida traz no corpo reason 'QUOTA_EXCEEDED'. Client IDs por desenvolvedor passam de 1 para 25. Sem valores de cota, sem Retry-After e sem menção aos endpoints do player."
+    }
+   ]
+  },
+  "pesquisa:oficial-cotas": {
+   "achados": [
+    {
+     "afirmacao": "A Spotify não publica nenhum número de requisições por segundo, por minuto ou por janela. Publica apenas que o limite de taxa é contado numa janela móvel de 30 segundos e que muda entre o modo de desenvolvimento e a cota estendida.",
+     "valor": "Nenhum limite numérico publicado; o único número é a janela móvel de 30 s",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Página oficial Rate Limits da Web API, sem data de atualização visível. Vale para todos os endpoints, inclusive os de player, nos dois modos.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/rate-limits",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Frases exatas: “calculated based on the number of calls that your app makes to Spotify in a rolling 30 second window”; “The limit varies depending on whether your app is in development mode or extended quota mode.”. A cota estendida tem “a rate limit that is much higher than apps in development mode”. No excesso, “it may receive a 429 error response from Spotify”, e a resposta “will normally include a `Retry-After` header with a value in seconds”. O gráfico da página usa um teto hipotético, sem valor."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Isto responde direto à pergunta do dono: não há número oficial. Como a cota estendida exige organização com 250 mil MAU, o limite que vale para o LetrasPIP é o do modo de desenvolvimento. Ele também não tem valor publicado, e soma-se a ele uma cota separada (achados 2 a 4)."
+    },
+    {
+     "afirmacao": "Limite de taxa e cota são mecanismos diferentes. A cota vale para apps em modo de desenvolvimento e limita o total de requisições dos apps de uma mesma conta de desenvolvedor. Ela agrupa os endpoints em “quota buckets” e, quando estoura, devolve HTTP 429 com reason QUOTA_EXCEEDED. O código QUOTA_EXCEEDED aparece em fonte oficial.",
+     "valor": "HTTP 429 com corpo {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}; nenhum valor de cota publicado",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Seção Quota counting da página Quota modes e nota da página Rate Limits. Vale para o modo de desenvolvimento.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Frases exatas: “Spotify's Web API has a quota system that limits the number of requests made through development mode apps that belong to a single developer account.” “Note that this is different from rate limits.” “Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit.” “The specific groupings and limits are subject to change.” “When the quota has been exceeded, the Web API returns a `429 Too Many Requests` response with the following info:”, seguido do JSON com \"reason\": \"QUOTA_EXCEEDED\"."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/rate-limits",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Apps em modo de desenvolvimento têm “quota restrictions which have a different enforcement mechanism than rate limits”. A página também diz: “Consider also that quota restrictions may apply.”"
+      },
+      {
+       "url": "https://developer.spotify.com/terms",
+       "data": "2026-12-05 (consulta); versão 10, vigente desde 15/05/2025",
+       "resumo": "VI.7.a: “Spotify may use quotas and place use restrictions to ensure that the Spotify Platform is accessed and used as intended”. VI.7.b: “If your SDA reaches a quota limit, you may be eligible to apply for extended access”."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Na prática, o limite de taxa é por app e medido numa janela de 30 s, e o 429 dele normalmente traz Retry-After em segundos. A cota é por conta de desenvolvedor e por grupo de endpoints, sem período publicado. Os dois usam o mesmo 429, e só o campo reason diferencia um do outro. A Spotify não publica quais endpoints formam cada bucket, então não se sabe se /me/player, /me/player/currently-playing e /me/player/queue dividem o mesmo limite."
+    },
+    {
+     "afirmacao": "Desde julho de 2026, a cota do modo de desenvolvimento é contada por conta de desenvolvedor, e não por Client ID: todos os apps em modo de desenvolvimento da conta dividem uma única cota. Na mesma mudança, o limite de Client IDs por conta subiu de 1 para 25, e o 429 de cota passou a trazer o campo reason.",
+     "valor": "Cota única por conta de desenvolvedor; até 25 Client IDs por conta (antes, 1)",
+     "tipo": "oficial_publicado",
+     "contexto": "Post oficial Web API quota updates for Development Mode, publicado em 23/07/2026, e changelog July 2026. Vale só para o modo de desenvolvimento.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+       "data": "2026-12-05 (consulta); post de 23/07/2026",
+       "resumo": "Frases exatas: “Quota counting is now per developer account, not per Client ID.” “All your Development Mode Client IDs share a single quota.” “Use the `reason` field to distinguish quota limits from rate limits and pace your usage accordingly.” Não traz número de requisições, período da cota nem Retry-After."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+       "data": "2026-12-05 (consulta); entrada de julho de 2026, sem dia",
+       "resumo": "“[CHANGED] Client IDs per developer — Increased from 1 to 25.” “API quotas for development mode are now counted per developer account rather than per Client ID.” “When a user's quota has been exceeded, the 429 Too Many Requests response now contains the following body:”"
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide",
+       "data": "2026-12-05 (consulta); mudanças de 11/02/2026 e 09/03/2026",
+       "resumo": "“As of July 2026, the Client IDs per developer limit has been increased to 25.” Recomendação geral: “Limit API calls to avoid hitting rate limits”. O guia não cita /me/player, currently-playing nem queue entre os endpoints removidos ou alterados."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "O número publicado é de apps, não de requisições, e criar mais Client IDs não aumenta a cota. A redação diverge: o changelog fala em “a user's quota”, mas o post e a página Quota modes falam em conta de desenvolvedor."
+    },
+    {
+     "afirmacao": "As fontes oficiais consultadas não declaram cota diária nem mensal para o modo de desenvolvimento. A cota existe, mas a Spotify não publica o valor, o período (dia, mês ou janela) nem o momento do reinício. Também não diz se a resposta QUOTA_EXCEEDED traz Retry-After.",
+     "valor": "Valor, período e reinício da cota: não publicados",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Ausência conferida na página Quota modes, no post de 23/07/2026, no changelog de julho de 2026 e no guia de migração de fevereiro de 2026.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "A seção Quota counting não informa período nem reinício e diz apenas: “The specific groupings and limits are subject to change.” Os únicos números da página são 5 usuários, 250 mil MAU, os códigos 429 e 403, 4 etapas e seis semanas."
+      },
+      {
+       "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+       "data": "2026-12-05 (consulta); post de 23/07/2026",
+       "resumo": "O post não informa limite por segundo, minuto, hora, dia ou mês, nem diz se a cota é diária, mensal ou por janela. Não menciona Retry-After. A única orientação é usar o campo reason e “pace your usage accordingly”."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Não menciona cota diária ou mensal nem Retry-After, e não traz nenhum valor de requisições."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "O Retry-After em segundos só aparece documentado na página Rate Limits, para o limite de taxa. Para QUOTA_EXCEEDED, nenhuma fonte oficial diz quanto o app deve esperar. Os relatos de espera longa estão no achado 8, com confiança baixa. Os changelogs de fevereiro, março e maio de 2026 não foram lidos (ver lacunas)."
+    },
+    {
+     "afirmacao": "Os Developer Terms proíbem chamadas excessivas que não sejam estritamente necessárias ao funcionamento do app. Também permitem que a Spotify limite o número de chamadas a seu critério e sem aviso. Nem os Termos nem a Developer Policy têm cláusula explícita sobre contornar limites de taxa ou cotas. O mais próximo é a regra de um único Security Code (client ID) por app.",
+     "valor": "Sem número; proibição qualitativa de “excessive service calls”",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Developer Terms, “Version 10, effective as of 15 May, 2025”, e Developer Policy, “Effective as of 15 May, 2025”. A numeração das seções foi reconstruída pelas remissões do próprio texto e pode aparecer diferente na página.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/terms",
+       "data": "2026-12-05 (consulta); versão 10, vigente desde 15/05/2025",
+       "resumo": "IV.2.d.ii proíbe “making excessive service calls that are not strictly required for the proper functioning of your SDA”. VI.2: “Spotify may limit the number of service calls that your SDA may make” (…) “in its sole discretion, without notice. Spotify may use technical measures to prevent over-usage or stop usage”. V.3: “You will only request the data you need to operate your SDA.” VI.1.b: “You may not use more than one Security Code for each SDA.” A palavra “circumvent” só aparece para restrições geográficas (IV.2.b.ii) e recursos de privacidade (V.2)."
+      },
+      {
+       "url": "https://developer.spotify.com/policy",
+       "data": "2026-12-05 (consulta); vigente desde 15/05/2025",
+       "resumo": "VII.3.1: “Spotify may use quotas and restrictions to ensure that the Spotify Platform is accessed and used as intended…”. VII.2: “You must use a separate Security Code for each SDA. You may not use more than one Security Code for each SDA.” O texto não contém “excessive”, “polling”, “circumvent” nem “rate limit”."
+      }
+     ],
+     "confianca": "alta",
+     "observacao": "Polling contínuo além do necessário pode ser enquadrado como “excessive service calls”. Os Termos também preveem monitoramento (VI.4): “You agree that Spotify may monitor your use of, and collect usage data related to, the Spotify Platform”. Espalhar o tráfego por vários Client IDs não adiantaria, porque a cota é por conta desde julho de 2026 e os Termos exigem um único Security Code por app."
+    },
+    {
+     "afirmacao": "Segundo a documentação, a página do app no Developer Dashboard tem um gráfico do volume de requisições à API ao longo do tempo. Nenhuma página oficial consultada diz que o painel mostra o valor do limite de taxa, o da cota ou o consumo da cota.",
+     "valor": "Gráfico de volume de requisições: sim, segundo a documentação; limite ou saldo da cota no painel: não documentado",
+     "tipo": "oficial_sem_numero",
+     "contexto": "Seção de estratégias para lidar com limites, na página Rate Limits. Não conferido no próprio painel, que exige login.",
+     "fontes": [
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/rate-limits",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Na página do app no Dashboard, “you'll find a graph that can tell you about your API request volume over time”. A página sugere usar o painel e os logs próprios para achar picos de chamadas, com o exemplo de escalonar o envio de uma newsletter."
+      },
+      {
+       "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+       "data": "2026-12-05 (consulta)",
+       "resumo": "Cita o Dashboard só para o campo App Status, para a allowlist (aba Users Management) e para o pedido de extensão. Não menciona gráfico, métricas nem consumo da cota."
+      },
+      {
+       "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+       "data": "2026-12-05 (consulta); post de 23/07/2026",
+       "resumo": "A seção “Better visibility into quota limits” trata só do campo reason no corpo do erro, não de painel."
+      }
+     ],
+     "confianca": "media",
+     "observacao": "A confiança é média porque a página Rate Limits não tem data de atualização e o painel não foi aberto (regra de não usar credenciais). Se o gráfico existir, ele ajuda a medir o volume real do LetrasPIP. Nenhuma fonte oficial diz que ele mostra quanto falta para estourar a cota."
+    },
+    {
+     "afirmacao": "Desenvolvedores relatam ter atingido o limite fazendo polling do estado de reprodução. Um consultava a cada 3 segundos. Outro tinha um display de faixa atual em Raspberry Pi, que lia playlists, fila e faixa atual, e ele parou de funcionar ao atingir o limite.",
+     "valor": "Polling a cada 3 s (cerca de 1.200 chamadas por hora por sessão, cálculo próprio) atingiu o limite",
+     "tipo": "relato_comunidade",
+     "contexto": "Tópico do fórum Spotify Community aberto para o post de 23/07/2026. Os posts não têm data visível. O relato do polling de 3 s não informa o modo do app, o total de chamadas nem o endpoint exato.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/forum/en/discussion/7508852/web-api-quota-updates-for-development-mode",
+       "data": "2026-12-05 (consulta); posts sem data visível, aparentemente posteriores a 23/07/2026",
+       "resumo": "Post 10 (nylocx): “To get the playback state, I was polling every 3 seconds”. Ele diz que os limites “are not really documented” e que vai passar a 30 s quando o app estiver ocioso. Post 22 (bucket37): o display em Raspberry Pi “was working quite well until i hit the stupid API limit”. Post 24: “I encountered HTTP 429 responses despite what appeared to be relatively low API usage”."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "É o padrão de uso mais parecido com o do LetrasPIP. Nenhum relato diz se o 429 era de cota (QUOTA_EXCEEDED) ou de limite de taxa, nem quantas chamadas foram feitas. Serve como sinal de risco, não como número de referência."
+    },
+    {
+     "afirmacao": "Um desenvolvedor em modo de desenvolvimento relata ter recebido QUOTA_EXCEEDED e ficado bloqueado por cerca de 17 a 22 horas. Isso sugere uma cota com reinício longo, talvez diário, mas a Spotify não confirma.",
+     "valor": "“retry in 61887s” (cerca de 17 h 11 min); bloqueio registrado de cerca de 22 h 24 min",
+     "tipo": "relato_comunidade",
+     "contexto": "Post 19 (Venuvo), no mesmo tópico, sem data visível; o log vai de 15 a 16/10/2026. O app está em modo de desenvolvimento, usa Web API e Web Playback SDK e tem de 14 a 19 MAU. Antes fazia cerca de 1.400 a 1.900 requisições por dia em /v1/search. Depois das restrições, percebidas por volta de 23/09/2026, passou a fazer algumas centenas por dia em /v1/me.",
+     "fontes": [
+      {
+       "url": "https://community.spotify.com/forum/en/discussion/7508852/web-api-quota-updates-for-development-mode",
+       "data": "2026-12-05 (consulta); post sem data visível, log de 15 a 16/10/2026",
+       "resumo": "Mensagem do log do próprio app: “Spotify API quota is exhausted (retry in 61887s)”. Registro de 15/10 17:46:40 a 16/10 16:10:12 UTC. O autor admite: “We have not recovered the original raw Spotify response body”. Post 11 (bdev2026): “I have hit 429 - QUOTA RATE EXCEEDED but there is nothing to guide me as to when this resets”. Nenhum funcionário da Spotify respondeu com valores de cota ou de limite de taxa."
+      }
+     ],
+     "confianca": "baixa",
+     "observacao": "É uma fonte única e sem a resposta original da Spotify, então não se sabe se os 61887 s vieram do Retry-After. Os endpoints citados são de busca e de perfil, não de player. Se o relato estiver certo, repetir a chamada depois de poucos segundos não resolve um QUOTA_EXCEEDED."
+    }
+   ],
+   "lacunas": [
+    "Nenhuma fonte oficial publica valor numérico para o limite de taxa (por janela de 30 s, por segundo ou por minuto) nem para a cota do modo de desenvolvimento. A pergunta “quantas requisições por segundo” não tem resposta oficial.",
+    "O período e o reinício da cota não estão documentados, nem se a resposta QUOTA_EXCEEDED traz Retry-After.",
+    "A Spotify não publica a composição dos quota buckets. Não se sabe se /me/player, /me/player/currently-playing e /me/player/queue contam no mesmo grupo.",
+    "O Developer Dashboard não foi aberto porque exige login. Não confirmei se o gráfico de volume ainda existe nem se ele mostra o consumo da cota. Um usuário do fórum (post 20, sem data visível, confiança baixa) relata: “Our Dashboard shows Development Mode but no numeric request allowance.”",
+    "Pelo limite de 12 consultas, não li o post de 06/02/2026 (Update on Developer Access and Platform Security) nem os changelogs de fevereiro, março e maio de 2026, que podem ter detalhes sobre cotas."
+   ],
+   "alertas": [
+    "O mesmo HTTP 429 serve para o limite de taxa e para a cota, e o app precisa ler o campo reason do corpo JSON. Com QUOTA_EXCEEDED, um backoff de poucos segundos pode não bastar: há relato de espera de 17 a 22 h, com confiança baixa.",
+    "Desde julho de 2026, a cota é única por conta de desenvolvedor. Qualquer outro app em modo de desenvolvimento da mesma conta consome a mesma cota que o LetrasPIP, e criar novos Client IDs não aumenta o total.",
+    "Cálculo próprio: polling de 3 endpoints a cada 1 s soma 10.800 chamadas por hora, ou 259.200 por dia se o app ficar ligado o dia todo. Nenhuma fonte oficial diz se isso cabe na cota, e há relato de bloqueio com polling de um único endpoint a cada 3 s.",
+    "Os Developer Terms (IV.2.d.ii) proíbem “excessive service calls that are not strictly required for the proper functioning of your SDA”, e a Spotify pode limitar chamadas “without notice” (VI.2). A página Rate Limits recomenda backoff, endpoints em lote e chamadas condicionadas à interação do usuário.",
+    "Vale conferir na referência da API se GET /me/player já traz a faixa atual no campo item. Se trouxer, consultar /me/player/currently-playing ao mesmo tempo seria redundante. Isso não foi verificado nesta rodada."
+   ]
+  },
+  "verifica:oficial-cotas:2": {
+   "veredito": "confirmado",
+   "valor_corrigido": "O valor se mantém: HTTP 429 Too Many Requests com corpo {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. A Spotify não publica valor de cota, período de contagem nem quais endpoints formam cada bucket.",
+   "detalhe": "Tentei derrubar a afirmação e não consegui. Em 05/12/2026 li o HTML bruto das três páginas, sem depender só de resumo.\n\n1) Quota modes, seção \"Quota counting\" (h3 id=\"quota-counting\"). As quatro frases citadas aparecem palavra por palavra:\n- \"Spotify's Web API has a quota system that limits the number of requests made through development mode apps that belong to a single developer account.\"\n- \"Note that this is different from rate limits.\"\n- \"Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit.\"\n- \"The specific groupings and limits are subject to change.\"\nLogo depois vem \"When the quota has been exceeded, the Web API returns a 429 Too Many Requests response with the following info:\" e o JSON com \"reason\": \"QUOTA_EXCEEDED\". O JSON bate campo a campo com o valor da afirmação. Não há número de cota. Procurei \"window\", \"per day\", \"daily\", \"reset\", \"per minute\", \"per second\" e \"Retry-After\" e não encontrei nenhuma ocorrência.\n\n2) Rate Limits. Estas frases aparecem literalmente: \"Note that development mode apps also have quota restrictions which have a different enforcement mechanism than rate limits.\" e \"Consider also that quota restrictions may apply.\" A página também confirma o que a observação diz sobre o limite de taxa: contagem pelas chamadas do app (\"the number of calls that your app makes\"), \"rolling 30 second window\" e Retry-After que \"normally\" vem \"with a value in seconds\".\n\n3) Developer Terms, \"Version 10, effective as of 15 May, 2025\". A Seção VI (\"Access, Usage and Quotas\") tem como 7º item \"Usage and Quotas\". Os subitens 1 e 2 são exatamente as frases citadas. A página define list-style lower-alpha, então a numeração VI.7.a e VI.7.b é coerente.\n\nRESSALVAS (não derrubam a afirmação, mas corrigem a observação):\na) A frase \"só o campo reason diferencia um do outro\" é inferência e não está na documentação. A página Rate Limits não descreve o corpo do 429 por excesso de taxa (o termo \"reason\" não aparece nela). A página de cota não diz se o 429 por cota traz Retry-After. A formulação correta seria: \"reason\": \"QUOTA_EXCEEDED\" é o único sinal documentado de estouro de cota, e as demais diferenças entre os dois 429 não são documentadas.\nb) \"Vale para o modo de desenvolvimento\" está certo para o contador descrito em Quota counting. Porém os Termos falam de cotas em geral (VI.7.a) e de \"additional quota\" concedida no acesso estendido (VI.7.c).\nc) Os Termos, VI.2, também dizem: \"Spotify may limit the number of service calls that your SDA may make (...) in its sole discretion, without notice\". Isso reforça que não existe número garantido.\n\nLACUNAS:\n- A página Quota modes não tem data de atualização, e o changelog não foi consultado, então não se sabe desde quando a seção existe.\n- Não conferi se o esquema OpenAPI documenta o campo reason no 429.\n- Não busquei relatos de terceiros sobre QUOTA_EXCEEDED, por causa do limite de consultas.\n\nCONSULTAS: usei 6 leituras de página. Foram 1 WebFetch e 5 downloads por curl; 2 desses downloads se perderam por um erro local de extração. Não fiz nenhuma busca, não toquei no repositório, não usei credenciais e não chamei a API. Os arquivos temporários foram apagados.",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+     "data": "2026-12-05 (consulta; a página não tem data de atualização)",
+     "resumo": "Seção \"Quota counting\", conferida no HTML: \"Spotify's Web API has a quota system that limits the number of requests made through development mode apps that belong to a single developer account. Note that this is different from rate limits.\" \"Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit. The specific groupings and limits are subject to change.\" \"When the quota has been exceeded, the Web API returns a 429 Too Many Requests response with the following info:\" {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. A página não informa número, janela nem período, e não menciona Retry-After. Diz ainda que apps em extended quota mode têm \"a higher rate limit than development mode apps do\"."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/rate-limits",
+     "data": "2026-12-05 (consulta)",
+     "resumo": "Trechos literais: \"Note that development mode apps also have quota restrictions which have a different enforcement mechanism than rate limits.\" \"Spotify's API rate limit is calculated based on the number of calls that your app makes to Spotify in a rolling 30 second window.\" \"The header of the 429 response will normally include a Retry-After header with a value in seconds.\" \"Consider also that quota restrictions may apply.\" A página não descreve o corpo do 429 por excesso de taxa nem menciona o campo reason."
+    },
+    {
+     "url": "https://developer.spotify.com/terms",
+     "data": "2026-12-05 (consulta); Version 10, effective as of 15 May, 2025",
+     "resumo": "Seção VI \"Access, Usage and Quotas\", item 7 \"Usage and Quotas\": (a) \"Spotify may use quotas and place use restrictions to ensure that the Spotify Platform is accessed and used as intended and in accordance with the Developer Agreement.\" (b) \"If your SDA reaches a quota limit, you may be eligible to apply for extended access using the forms provided to you.\" (c) trata de \"additional quota\" concedida. Item 2: \"Spotify may limit the number of service calls that your SDA may make (...) in its sole discretion, without notice.\""
+    }
+   ]
+  },
+  "verifica:oficial-cotas:3": {
+   "veredito": "confirmado",
+   "valor_corrigido": "Cota compartilhada por conta de desenvolvedor: todos os Client IDs em modo de desenvolvimento usam o mesmo conjunto de \"quota buckets\", que agrupam endpoints. Até 25 Client IDs por conta (antes, 1, limite de criação vigente desde fevereiro de 2026). O 429 de cota traz \"reason\": \"QUOTA_EXCEEDED\". A Spotify não publica número de requisições.",
+   "detalhe": "Tentei derrubar a afirmação com 6 consultas, todas em 05/12/2026. Não consegui: o núcleo se sustenta em fonte primária.\n\nO post de 23/07/2026 diz, literalmente:\n- \"Quota counting is now per developer account, not per Client ID.\"\n- \"All your Development Mode Client IDs share a single quota.\"\n- \"Client ID limit increased from 1 to 25 per developer account.\"\n- O 429 \"now returns a structured JSON body with a \"reason\": \"QUOTA_EXCEEDED\" field\".\n\nO changelog de julho de 2026 repete os três pontos:\n- \"[CHANGED] Client IDs per developer — Increased from 1 to 25.\"\n- \"API quotas for development mode are now counted per developer account rather than per Client ID.\"\n- Corpo do 429: {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}.\n\nO guia de migração (https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide, consultado em 05/12/2026) confirma: \"As of July 2026, the Client IDs per developer limit has been increased to 25.\"\n\nA página Quota modes, que é a documentação vigente, traz o mesmo corpo do 429. Ela diz que a cota limita as requisições de \"development mode apps that belong to a single developer account\".\n\nNão há sinal de reversão. A busca restrita a developer.spotify.com (05/12/2026) não achou changelog da Web API de agosto a novembro de 2026. O menu lateral da documentação lista só os de julho, maio, março e fevereiro de 2026.\n\nRessalvas de precisão (nenhuma derruba a afirmação):\n1) \"Uma única cota\" é a redação do post, mas não significa um só contador para todos os endpoints. O changelog diz que os Client IDs passam a dividir os mesmos \"quota buckets\", no plural. A Quota modes diz: \"Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit\" e \"The specific groupings and limits are subject to change\". A leitura correta é: um só conjunto de buckets por conta, compartilhado por todos os Client IDs em modo de desenvolvimento. A Spotify não publica se /me/player/currently-playing, /me/player e /me/player/queue caem no mesmo bucket.\n2) \"Desde julho de 2026\" vale só no nível do mês. O post não traz data de vigência, apenas \"now\" e \"Going forward\", e o changelog não traz o dia. A data mais antiga documentada é a do post, 23/07/2026.\n3) O \"antes, 1\" era um limite de criação da regra de fevereiro de 2026: valeu para apps novos desde 11/02/2026 e para os existentes desde 09/03/2026. Pelo guia de migração, quem já tinha vários Client IDs ficou com eles: \"If you already have multiple Client IDs or more than 5 users, you will retain them.\"\n4) Só um valor de reason está documentado: QUOTA_EXCEEDED. Nenhuma página lida lista outros valores nem descreve o corpo do 429 de limite de taxa.\n5) O post não diz se o Extended Quota Mode é afetado. O escopo \"só modo de desenvolvimento\" vem do título do post e do texto do changelog (\"quotas for development mode\").\n6) \"Criar mais Client IDs não aumenta a cota\" é dedução, não texto literal. O post diz \"they now draw from the same quota pool\".\n\nPara a pergunta do dono: nenhuma das quatro páginas oficiais publica número de requisições, período da cota ou Retry-After do 429 de cota. O 25 é um limite de apps, não de requisições.\n\nLacunas:\n- Tamanho e período da cota.\n- Quais endpoints ficam em cada bucket.\n- Data exata de vigência.\n- Formato do 429 de limite de taxa.\n- Não abri a página Apps nem o índice de changelogs. A conclusão de que não houve mudança posterior se apoia na busca e no menu lateral, com confiança média-alta.\n\nNão acessei o repositório nem a API do Spotify.",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates",
+     "data": "2026-12-05 (consulta); post de 23/07/2026",
+     "resumo": "Traz literalmente: \"Quota counting is now per developer account, not per Client ID.\", \"All your Development Mode Client IDs share a single quota.\", \"shared under a single budget\", \"Client ID limit increased from 1 to 25 per developer account.\" e o 429 com \"reason\": \"QUOTA_EXCEEDED\". Não traz data de vigência (só \"now\" e \"Going forward\") nem a palavra bucket. Também não traz número de requisições, período da cota ou Retry-After, nem menciona o Extended Quota Mode."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/references/changes/july-2026",
+     "data": "2026-12-05 (consulta); entrada de julho de 2026, sem dia",
+     "resumo": "Traz \"[CHANGED] Client IDs per developer — Increased from 1 to 25.\" e \"API quotas for development mode are now counted per developer account rather than per Client ID.\" Diz que os Client IDs passam a compartilhar os mesmos \"quota buckets\". A frase do 429 é \"When a user's quota has been exceeded, the 429 Too Many Requests response now contains the following body:\", com {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}. Não lista outros valores de reason."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+     "data": "2026-12-05 (consulta); página sem data de atualização",
+     "resumo": "É a documentação vigente. A cota limita requisições de \"development mode apps that belong to a single developer account\". Diz que \"Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit\" e que \"The specific groupings and limits are subject to change\". Traz o mesmo corpo do 429 com QUOTA_EXCEEDED. Não cita Client ID nem o limite de 25, e não informa número de requisições, período ou Retry-After."
+    }
+   ]
+  },
+  "verifica:oficial-cotas:1": {
+   "veredito": "corrigido",
+   "valor_corrigido": "Nenhum limite numérico publicado para a Web API: nem para o limite geral por app (janela móvel de 30 s), nem para os limites próprios de alguns endpoints (como o upload de capa de playlist), nem para a cota do modo de desenvolvimento. Os únicos números ligados ao limite são a janela de 30 s e o código HTTP 429.",
+   "detalhe": "O ponto principal se sustenta. Em 05/12/2026 não encontrei, em nenhuma fonte oficial, número de requisições por segundo, minuto, dia ou janela para a Web API. Usei as 6 consultas permitidas.\n\nFontes oficiais conferidas:\n1. Página Rate Limits.\n   - Os únicos números ligados ao limite são 30 (duração da janela) e 429 (código HTTP).\n   - Não há data de atualização.\n   - O texto chama a linha vermelha do gráfico de “example rate limit” e não dá valor. Não vi a imagem em si.\n2. Página Quota modes.\n   - Não traz nenhum número de chamadas e diz: “The specific groupings and limits are subject to change.”\n   - A cota soma as chamadas de todos os apps em modo de desenvolvimento da mesma conta de desenvolvedor. Os endpoints ficam agrupados em “quota buckets” com limite compartilhado.\n   - Quando a cota estoura, a API devolve 429 com \"reason\": \"QUOTA_EXCEEDED\".\n   - Os números da página são de outra natureza: 5 usuários, 250 mil MAU, 15/05/2025 e até seis semanas de análise.\n3. Guia de migração de fevereiro de 2026 (https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide, consulta em 05/12/2026).\n   - Sobre taxa, só recomenda “Limit API calls to avoid hitting rate limits”.\n   - Os números do guia não são de taxa:\n     - Client IDs por conta: 1, ampliado para 25 em julho de 2026;\n     - usuários por app: 5;\n     - resultados por busca: máximo reduzido de 50 para 10.\n   - Não cita os endpoints de player.\n4. Anúncio de 23/07/2026 na comunidade.\n   - Não traz número de taxa nem de cota.\n   - A cota passou a ser contada por conta de desenvolvedor, não por Client ID.\n   - Nenhum funcionário respondeu com valor.\n\nO que corrigir:\na) “Vale para todos os endpoints” contradiz a própria página. A seção “Exceptions” diz “A few API endpoints, like the playlist image upload endpoint, have a custom rate limit”, e esse limite pode ser diferente do limite do app. A lista é só de exemplo e não cita /me/player, currently-playing nem queue. O provável é que esses endpoints sigam o limite geral, mas a página não garante.\nb) “Publica apenas” deixa de fora essa seção de exceções e o aviso de que apps em desenvolvimento também têm uma cota, aplicada por outro mecanismo.\nc) “A Spotify não publica nenhum número” precisa ficar restrito à Web API.\n   - Na busca de 05/12/2026 apareceu a documentação da Ads API (https://developer.spotify.com/documentation/ads-api), que é outro produto, com limites numéricos. Um exemplo: 1.500 requisições por 30 s por Client ID e usuário.\n   - Esse valor veio do resumo da busca; não abri a página.\n   - Ele não vale para o LetrasPIP.\n\nRelatos de terceiros, no mesmo fio do anúncio (não oficiais):\n- nylocx tem um app familiar no estilo do Festify. Ele fazia polling do estado de reprodução “every 3 seconds” e bateu em “the new limits, which are not really documented”. Passou a usar 30 s quando o app está ocioso. Não informa endpoint, modo nem data. Confiança baixa.\n- Venuvo usa modo de desenvolvimento, com 14 a 19 MAU.\n  - Fazia de 1.400 a 1.900 requisições por dia em /v1/search.\n  - As restrições começaram por volta de 23/09/2026.\n  - Registrou um bloqueio de cerca de 22 h em 15/10/2026.\n  - Os dados são do próprio app. Confiança média-baixa.\n\nA busca também trouxe números de testes de terceiros e uma suposta fala antiga da Spotify. Nenhum tinha URL que eu tenha aberto, por isso ficaram de fora.\n\nLacunas:\n- Não abri o post oficial https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates, citado no anúncio, nem as páginas do changelog de 2026.\n- Não vi a imagem do gráfico.\n- Não confirmei se o autor do anúncio (ThePodFather) é funcionário; a página não mostra selo.",
+   "fontes": [
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/rate-limits",
+     "data": "2026-12-05 (consulta)",
+     "resumo": "Não traz nenhum valor de limite; os únicos números ligados a ele são 30 (“in a rolling 30 second window”) e 429. Não tem data de atualização. A seção “Exceptions” diz “A few API endpoints, like the playlist image upload endpoint, have a custom rate limit”, que pode ser diferente do limite do app inteiro, e não cita endpoints de player. O gráfico é descrito como “example rate limit”, sem valor. Avisa que apps em desenvolvimento também têm cotas, com “a different enforcement mechanism than rate limits”."
+    },
+    {
+     "url": "https://developer.spotify.com/documentation/web-api/concepts/quota-modes",
+     "data": "2026-12-05 (consulta)",
+     "resumo": "Não publica número de chamadas por período, nem do limite de taxa nem da cota: “The specific groupings and limits are subject to change.” A cota limita as requisições de todos os apps em modo de desenvolvimento de uma mesma conta de desenvolvedor, agrupadas em “quota buckets”. Quando estoura, a resposta é 429 com “QUOTA_EXCEEDED”. A cota estendida tem “a higher rate limit”, sem valor. Os outros números da página são 5 usuários, 250 mil MAU e a data de 15/05/2025."
+    },
+    {
+     "url": "https://community.spotify.com/forum/en/discussion/7508852/web-api-quota-updates-for-development-mode",
+     "data": "2026-12-05 (consulta); anúncio de 23/07/2026, segundo os comentários",
+     "resumo": "Anúncio de ThePodFather, sem selo de funcionário visível. Não traz número de taxa nem de cota. Diz “Quota counting is now per developer account, not per Client ID” e que o 429 passou a trazer “reason”: “QUOTA_EXCEEDED”. Nenhum funcionário respondeu com valor. Relatos de usuários, sem confirmação oficial: polling a cada 3 s esbarrou em limites “not really documented”, sem endpoint nem data (confiança baixa). Outro usuário, em modo de desenvolvimento, fazia de 1.400 a 1.900 requisições por dia em /v1/search e levou um bloqueio de cerca de 22 h em outubro de 2026 (confiança média-baixa)."
+    }
+   ]
+  },
+  "sintese": {
+   "resposta_curta": "Não. A Spotify não publica nenhum número de requisições por segundo para a Web API, nem por minuto, por janela de 30 s ou por dia. Conferido em 05/12/2026 nas páginas Rate Limits e Quota modes, no post de 23/07/2026 e no changelog de julho de 2026.\n\nOficial: o limite de taxa é por app e é contado numa janela móvel de 30 s. Quem passa dele recebe HTTP 429 com Retry-After, normalmente em segundos. O LetrasPIP só tem acesso ao modo de desenvolvimento, e nele existe também uma cota separada. Essa cota vale para a conta de desenvolvedor inteira, somando todos os apps desse modo e todos os usuários. Ela é dividida em buckets de endpoints, e o estouro aparece como 429 com reason QUOTA_EXCEEDED. A Spotify não publica o valor, o período nem o horário de reset.\n\nRelatos de terceiros (não oficiais): no polling do player, o que estoura primeiro é a cota, que nos relatos reinicia uma vez por dia. Dois casos esgotaram a cota em menos de 24 h:\n- polling a cada 3 s, cerca de 0,35 req/s (LoupixDeck, out/2026, conferido com correções);\n- polling a cada 10 s em duas rotas, cerca de 0,2 req/s (uc-intg-spotify, out/2026, sem verificação).\nJá 1 consulta a cada 30 s rodou 40 h sem nenhum 429. A cota estimada fica entre cerca de 17 mil e 28 mil requisições por dia, com confiança baixa. Nos casos ligados à cota, o 429 trouxe Retry-After de 1,5 h a cerca de 5 h; em outros relatos, de até cerca de 19 h.\n\nCódigo (commit 532ef8c): roda um ciclo a cada 1 s, mais o tempo do próprio ciclo.\n- Com música: 1 requisição por ciclo. Isso dá até cerca de 1 req/s, ou até 86.400 por dia se o app ficar ligado 24 h, de 3 a 5 vezes a cota estimada.\n- Sem música: de 3 a 6 requisições por ciclo.\n- Com 429 ou 401: 5 requisições por ciclo, sem ler o Retry-After.\nO código não chama /me/player/queue.\n\nResposta prática (estimativa minha, não número da Spotify): somando a conta inteira, a média do dia deve ficar abaixo de cerca de 0,2 req/s.\n- Com música, 0,1 req/s: 1 consulta a cada 10 s, mais 1 no fim previsto da faixa, com o progresso da letra calculado localmente entre as consultas.\n- Parado, 1 consulta a cada 30 a 60 s.\n- Com QUOTA_EXCEEDED, parar todas as chamadas até o fim do Retry-After, com jitter.\nAs fontes, com URL e data, estão nos demais campos.",
+   "o_que_a_spotify_publica": "Não há número publicado. Nenhuma fonte oficial consultada em 05/12/2026 informa requisições por segundo, por minuto, por janela de 30 s, por dia ou por mês para a Web API. Os únicos números oficiais sobre o tema são a janela de 30 s, o código 429, os limites de apps e usuários e o critério de 250 mil MAU.\n\n1. Limite de taxa: https://developer.spotify.com/documentation/web-api/concepts/rate-limits (consulta em 05/12/2026; a página não tem data de atualização)\n- O limite é \"calculated based on the number of calls that your app makes to Spotify in a rolling 30 second window\".\n- \"The limit varies depending on whether your app is in development mode or extended quota mode\". O limite da cota estendida é \"much higher\", sem valor. O gráfico da página mostra um \"example rate limit\", sem número.\n- Quem passa do limite \"may receive a 429 error response\", e o Retry-After vem \"normally\" em segundos.\n- Seção Exceptions: alguns endpoints têm limite próprio, como o upload de capa de playlist. Os endpoints do player não aparecem nessa lista.\n- Apps em modo de desenvolvimento também têm \"quota restrictions which have a different enforcement mechanism than rate limits\".\n- A página do app no Dashboard teria \"a graph that can tell you about your API request volume over time\". Não conferi no painel.\n- A página recomenda backoff, endpoints em lote e chamadas ligadas à interação do usuário.\n\n2. Cota do modo de desenvolvimento: https://developer.spotify.com/documentation/web-api/concepts/quota-modes (consulta em 05/12/2026)\n- A cota limita \"the number of requests made through development mode apps that belong to a single developer account\". A página avisa: \"Note that this is different from rate limits\".\n- \"Endpoints are grouped into quota buckets and requests to endpoints in the same bucket count toward a shared limit\"; \"The specific groupings and limits are subject to change\".\n- Quando a cota estoura, a resposta é 429 com {\"error\": {\"status\": 429, \"message\": \"Too many requests\", \"reason\": \"QUOTA_EXCEEDED\"}}.\n- A página não informa o valor da cota, o período, o reset nem se há Retry-After, e não lista os buckets.\n- O modo de desenvolvimento aceita até 5 usuários. A cota estendida, desde 15/05/2025, só é concedida a organizações com pelo menos 250 mil MAU e tem \"a higher rate limit\", sem valor.\n\n3. Mudança de julho de 2026: https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates (post de 23/07/2026) e https://developer.spotify.com/documentation/web-api/references/changes/july-2026 (consultas em 05/12/2026)\n- \"Quota counting is now per developer account, not per Client ID\"; \"All your Development Mode Client IDs share a single quota\". Todos os Client IDs usam os mesmos buckets.\n- O limite de Client IDs por conta subiu de 1 para 25. É um limite de apps, não de requisições, e criar mais Client IDs não aumenta a cota.\n- \"Use the reason field to distinguish quota limits from rate limits and pace your usage accordingly\".\n- O post não traz números, período, data de vigência nem Retry-After. O changelog fala em \"a user's quota\", mas a página Quota modes diz que a cota é da conta de desenvolvedor.\n\n4. Fevereiro de 2026: https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security, https://developer.spotify.com/documentation/web-api/references/changes/february-2026 e https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide (consultas em 05/12/2026)\n- O dono do app precisa de Premium, e cada Client ID aceita até 5 usuários. Vale desde 11/02/2026 para apps novos e desde 09/03/2026 para os existentes.\n- Continuam disponíveis GET /me/player, /me/player/currently-playing, /me/player/queue, /me/player/devices e /me/player/recently-played.\n- Nada muda no limite de taxa, na cota ou no 429. O guia só diz \"Limit API calls to avoid hitting rate limits\".\n\n5. Termos: https://developer.spotify.com/terms (versão 10, vigente desde 15/05/2025; consulta em 05/12/2026)\n- O item IV.2.d.ii proíbe \"excessive service calls that are not strictly required for the proper functioning of your SDA\".\n- Pelo item VI.2, a Spotify pode limitar o número de chamadas \"in its sole discretion, without notice\" e usar medidas técnicas para impedir ou interromper o uso.\n- O item VI.4 prevê monitoramento do uso, e o VI.7 trata de cotas. O VI.1.b exige um único Security Code por app.\n\n6. Token: https://developer.spotify.com/documentation/web-api/concepts/access-token (consulta em 05/12/2026). O access token vale 3.600 s. A renovação é feita em accounts.spotify.com, e nenhuma página diz se ela conta no limite da Web API.\n\nAtenção: a Ads API, que é outro produto, publica limites numéricos. Um exemplo é 1.500 requisições por 30 s por Client ID e usuário, visto só em resumo de busca em 05/12/2026 (https://developer.spotify.com/documentation/ads-api). Esses limites não valem para a Web API nem para o LetrasPIP.",
+   "numeros_de_terceiros": [
+    {
+     "valor": "Cerca de 1.260 req/h (cerca de 0,35 req/s), com GET /v1/me/player a cada 3 s mais GET me/library/contains. A cota do modo de desenvolvimento acabou cerca de 22 h depois do reset, em 21/10/2026. Os Retry-After foram de 17.867, 17.134 e 15.797 s (cerca de 4 h 58 min, 4 h 46 min e 4 h 23 min), todos do mesmo bloqueio de 20/10/2026, contando até cerca de 13:12 UTC. O bloqueio de 21/10/2026 durou cerca de 1 h 55 min.",
+     "fonte": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12 ; https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/pull/13 ; https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15",
+     "data": "Eventos de 20 e 21/10/2026 (issue #12 aberta em 20/10/2026, com comentários até 23/10/2026); consultados em 05/12/2026",
+     "contexto": "Desenvolvedor web-engineer, plugin LoupixDeck 1.3.0 no macOS, modo de desenvolvimento. O corpo com reason QUOTA_EXCEEDED foi registrado em 21/10/2026 às 14:01:44 BST. A taxa foi medida em 21/10, das 14:01 às 17:01 BST, depois do bloqueio: 1.135 a 1.143/h em /me/player e 118 a 120/h em library/contains nas horas livres. Por isso, pode não valer para a noite anterior. A verificação corrigiu três pontos. Os cerca de 30.000 req/dia eram só extrapolação. Os três Retry-After são do mesmo bloqueio, porque medem o tempo até o reset e não uma punição fixa. O episódio datado de 07/10 é da noite de 06/10 e não tem reason registrado. O horário do reset foi observado, não documentado. Confiança alta no relato e média como medida (uma conta, dois bloqueios).",
+     "status": "corrigido"
+    },
+    {
+     "valor": "Cota estimada, nunca medida, de 25.000 a 28.000 req/dia por conta de desenvolvedor (cerca de 0,29 a 0,32 req/s em 24 h; cálculo próprio). Com 1 GET me/player a cada 30 s (120 a 134 req/h, cerca de 0,033 a 0,037 req/s), foram 4.899 requisições em cerca de 40 h sem nenhum 429, passando pelo reset de 22/10/2026, por volta de 13:13 UTC.",
+     "fonte": "https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12 ; https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/15 ; https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/pull/16",
+     "data": "Estimativa de 21/10/2026; teste de 21/10/2026 17:24 a 23/10/2026 09:32 BST; consultados em 05/12/2026",
+     "contexto": "Modo de desenvolvimento; durante a noite, só GET me/player. A faixa vem de cerca de 1.260 req/h multiplicadas por cerca de 22 h. O próprio autor a chama de estimativa, e o 429 seguinte, que daria a medida, nunca veio. Segundo a verificação, os dados do autor de 20/10/2026 indicam que a cota pode ser menor que 25.000: o 429 veio cerca de 18,7 h após o reset, com no máximo cerca de 24.700 requisições. O teste de 40 h só prova que cerca de 2.900 req/dia não esgotam a cota. Confiança alta de que o relato diz isso; baixa para o número como limite da Spotify.",
+     "status": "confirmado"
+    },
+    {
+     "valor": "Cerca de 17.280 chamadas/dia por cópia (GET /me/player e GET /me/player/devices, cada um a cada 10 s; cerca de 0,2 req/s) esgotavam a cota todo dia entre 10:10 e 10:50 (UTC-5), com retorno às 11:04 (16:04 UTC). Inferência da trilha: cerca de 16,6 a 17,1 mil por ciclo diário se as duas rotas dividem bucket, ou 8,3 a 8,6 mil por bucket se não dividem.",
+     "fonte": "https://github.com/mase1981/uc-intg-spotify/pull/19",
+     "data": "Período de 03 a 16/10/2026; PR aberto e mergeado em 16/10/2026; consultado em 05/12/2026",
+     "contexto": "Modo de desenvolvimento, 429 com reason QUOTA_EXCEEDED, que também bloqueou PUT /me/player/play. O Retry-After não aparece nos logs. Com duas instalações, a cota acabava por volta de 02:40, o que não fecha com cerca de 17 mil, então o tamanho fica indeterminado. A correção do autor foi 10 s tocando, 60 s parado, devices no máximo 1 vez por minuto e pausa total após qualquer 429 (30 s sem Retry-After e no máximo 24 h). Esses valores são escolha dele, não da Spotify. Sem verificação independente nesta rodada; confiança média no relato e baixa no número inferido.",
+     "status": "nao_verificavel"
+    },
+    {
+     "valor": "Retry-After de 5.348 s (cerca de 1,5 h) com reason QUOTA_EXCEEDED numa única requisição direta",
+     "fonte": "https://github.com/kuhndj67/spotify-companion/issues/29",
+     "data": "Evento e issue de 23/10/2026; consultada em 05/12/2026",
+     "contexto": "Modo de desenvolvimento; o endpoint e o intervalo de polling não são informados. É o único caso de Retry-After de horas com ligação explícita à cota e mostra que o 429 de cota pode trazer Retry-After. A faixa de 13 a 48 h citada na issue vem de terceiros, sem fonte. A verificação da afirmação conjunta, que incluía os relatos de momos-music-manager e do fórum, resultou em corrigido; este valor específico foi confirmado literalmente. Confiança média-alta.",
+     "status": "corrigido"
+    },
+    {
+     "valor": "Retry-After de 44.565 a 52.173 s (cerca de 12,4 a 14,5 h) no log de produção, com 26 ocorrências em 48 h",
+     "fonte": "https://github.com/momokli/momos-music-manager/issues/718",
+     "data": "Log de produção até 22/11/2026 (issue aberta em 22/11/2026); consultada em 05/12/2026",
+     "contexto": "Crawler de álbuns e artistas, não endpoint do player. Os cerca de 10 req/s saem da configuração, não de tráfego medido. O trecho que gera o log não lê o reason, então a ligação com a cota é contexto do autor. Ele propõe pausar todas as classes de chamada, inclusive now-playing, ao receber QUOTA_EXCEEDED. Corrigido na verificação. Confiança média.",
+     "status": "corrigido"
+    },
+    {
+     "valor": "Retry-After de 68.167 s (cerca de 18,9 h)",
+     "fonte": "https://community.spotify.com/forum/en/discussion/7502369/spotify-api-returning-extremely-high-retry-after-value-68167-seconds-in-development-mode",
+     "data": "Post de 16/07/2026 (data só nos metadados do HTML); consultado em 05/12/2026",
+     "contexto": "Modo de desenvolvimento declarado; enriquecimento de cerca de 40 mil faixas pelos endpoints de faixa e de artista. Não há reason nem resposta da Spotify. Corrigido na verificação: o post tem data, anterior ao anúncio de cota de 23/07/2026. Não envolve o player. Confiança média.",
+     "status": "corrigido"
+    },
+    {
+     "valor": "Log do app com 'retry in 61887s' (cerca de 17 h 11 min) e bloqueio por QUOTA_EXCEEDED de cerca de 22 h 24 min, de 15/10/2026 17:46 UTC a 16/10/2026 16:10 UTC. Antes das restrições percebidas por volta de 23/09/2026, o app fazia 1.400 a 1.900 req/dia em /v1/search; depois, algumas centenas por dia em /v1/me.",
+     "fonte": "https://community.spotify.com/forum/en/discussion/7508852/web-api-quota-updates-for-development-mode (post 19, Venuvo)",
+     "data": "Post sem data visível; log de 15 a 16/10/2026; consultado em 05/12/2026",
+     "contexto": "Modo de desenvolvimento, Web API e Web Playback SDK, 14 a 19 MAU. Endpoints de busca e perfil, não do player. O autor diz não ter recuperado a resposta original da Spotify, então não se sabe se os 61.887 s vieram do Retry-After. A verificação do primeiro achado cita o relato com confiança média-baixa, mas ele não teve verificação própria. Outro tópico de outubro de 2026 relata /v1/search bloqueado enquanto criar playlist funcionava, o que indica buckets de tamanhos diferentes. Confiança baixa.",
+     "status": "nao_verificavel"
+    },
+    {
+     "valor": "Cerca de 30 req/min (0,5 req/s) em GET /me/player levaram a 429 com retry-after de 6.500 s (cerca de 1 h 50 min)",
+     "fonte": "https://community.spotify.com/t5/Spotify-for-Developers/Reconsider-daily-quota-limits-for-playback-endpoints/td-p/7371094",
+     "data": "Post sem data visível; consultado em 05/12/2026",
+     "contexto": "Autor Inzanity; app com cerca de 12 a 15 mil MAU e modo não declarado. Com esse público, provavelmente não é o modo de desenvolvimento atual, que aceita 5 usuários (inferência). O post não diz se os 30 req/min são por usuário ou do app inteiro, nem informa o reason. O título pede revisão da 'daily quota' dos endpoints de reprodução, o que indica, sem provar, uma cota diária no player. Não há resposta visível da Spotify. Sem verificação nesta rodada; confiança baixa.",
+     "status": "nao_verificavel"
+    },
+    {
+     "valor": "Num app com cota estendida e vários usuários, polling de /v1/me/player e currently-playing a cada 2 a 3 s gerou 429 quase constante, com espera de 15 a 30 s. /me/player a 1 req/s funcionou 'for a couple of hours'. Cerca de 100 a 200 requisições a 1 a 2 req/s levaram a 429, em endpoint não citado.",
+     "fonte": "https://community.spotify.com/t5/Spotify-for-Developers/Low-number-of-requests-leading-to-429-response/m-p/7340807",
+     "data": "Posts sem data visível (rodapé © 2026); consultado em 05/12/2026",
+     "contexto": "É o único relato sobre cota estendida no polling do player, mas falta o número de usuários. Sem ele, não dá para converter em req/s por app, já que o limite soma todos os usuários. Os 15 a 30 s não foram descritos como valor do Retry-After, e o relato de 1 req/s não informa o modo. No mesmo tópico, LambertSpot diz que a Spotify ajustou limites e cotas, sem números. Sem verificação nesta rodada; confiança baixa.",
+     "status": "nao_verificavel"
+    },
+    {
+     "valor": "Cerca de 180 req/min (3 req/s), de segunda mão; cerca de 20 req/s, palpite; a 3 req/s, 2 erros em cerca de 30 requisições, com sugestão de usar 2,5 req/s",
+     "fonte": "https://community.spotify.com/t5/Spotify-for-Developers/Web-API-ratelimit/td-p/5330410",
+     "data": "Posts sem data visível; consultado em 05/12/2026",
+     "contexto": "Os 180/min são atribuídos a um artigo da Mendix no Medium; os 20 req/s são, nas palavras do autor, 'not a firmly communicated value'. Nenhum desses números mede endpoints do player: o tópico trata de playlists, faixas, álbuns e recommendations. Provavelmente são anteriores ao regime de cotas de 2026 (inferência). A resposta aceita diz que não há números absolutos. São os números mais repetidos em blogs e não servem como limite seguro. Sem verificação nesta rodada; confiança baixa.",
+     "status": "nao_verificavel"
+    }
+   ],
+   "orcamento_do_codigo": "Fonte: leitura do commit 532ef8c (main, árvore limpa) em 05/12/2026, nos arquivos /Users/gust/Repos/pessoal/pimp/src-tauri/src/spotify.rs, /Users/gust/Repos/pessoal/pimp/src-tauri/src/lib.rs e /Users/gust/Repos/pessoal/pimp/src/hooks/useTauri.ts. Os números são contagens tiradas do código, não medições; nenhuma requisição foi feita.\n\nRitmo do loop (useTauri.ts, linhas 357 a 500): sequencial, com 1 invoke de get_current_track por ciclo e espera de 1.000 ms depois que o ciclo termina (linha 498). O período é 1 s mais a duração do ciclo, sem chamadas em paralelo. get_sync_state e a busca de letra não chamam api.spotify.com. O start_polling em Rust (polling_interval_ms = 100) não é usado.\n\nRequisições à api.spotify.com por ciclo:\n(a) Música tocando (200 com faixa): 1.\n- A chamada é GET /v1/me/player/currently-playing?market=from_token&additional_types=track,episode.\n- O market sai from_token porque o app não pede o escopo user-read-private (spotify.rs, linhas 217 e 615). O campo country de GET /me exige esse escopo, segundo https://developer.spotify.com/documentation/web-api/reference/get-current-users-profile (consulta em 05/12/2026).\n- Faixa pausada que ainda volta com item: também 1 (inferência).\n(b) Nada tocando, com histórico: 3.\n- currently-playing (204 ou sem item);\n- GET /v1/me/player;\n- GET /v1/me/player/recently-played?limit=1, que devolve a última faixa marcada '(Recently Played)'.\n(c) Nada tocando, sem histórico, com dispositivo: 5.\n- As 3 do caso (b);\n- GET /v1/me/player/devices (check_devices_status);\n- outro GET /v1/me/player/devices (workaround).\nAs duas chamadas a /devices só servem para diagnóstico.\n(d) Sem histórico e sem dispositivo (/devices responde 200 com lista vazia): 6.\n- As 5 do caso (c);\n- GET currently-playing?market=from_token com User-Agent 'Mozilla/5.0', usado só para log.\nÉ o pior caso sem erro.\nEpisódio de podcast, anúncio (item nulo) ou faixa local: o ciclo cai no caso (b) ou além, com 3 requisições ou mais (inferência não testada).\nCom 429 ou 401 em todas as rotas: 5 por ciclo.\n- O código não lê Retry-After, não faz backoff, trata o 429 como 'nada tocando' e repete 1 s depois.\n- O 401 não renova o token, porque o retorno antecipado (spotify.rs, linhas 244 a 248) vem antes do braço do 401 (linhas 267 a 272).\n\nFora do ciclo:\n- 1 GET /v1/me em initialize (spotify.rs, linha 112).\n- POST em https://accounts.spotify.com/api/token cerca de 1 vez a cada 55 min (expires_in de 3.600 s menos 300 s).\n- Renovação forçada depois de 10 ciclos vazios acumulados e 30 s desde a última tentativa. Isso dá até 1 POST a cada 30 s nos casos (c) e (d) e com erro. O contador não zera quando a música volta.\n- Se a renovação falha, sai 1 POST por ciclo, sem backoff.\n- Token salvo carregado do disco recebe obtained_at igual à hora da carga. Se ele já estiver vencido, cada ciclo gasta 5 requisições com 401 até a renovação forçada (cerca de 10 ciclos e 50 requisições; estimativa).\n- Atalhos (setas de ±100 e ±500 ms, R, Ctrl+L): cada tecla dispara um ciclo completo, de 1 a 6 requisições, sem debounce. Segurar a seta gera uma rajada.\n- Em desenvolvimento, o React.StrictMode duplica só o primeiro ciclo.\n\nTetos por janela de 30 s, supondo ciclo de duração zero:\n- (a): menos de 30;\n- (b): menos de 90;\n- (c) e com 429 ou 401: menos de 150;\n- (d): menos de 180.\nSupondo 100 ms por requisição (estimativa, não medida): (a) cerca de 0,91 req/s; (b) cerca de 2,3; (c) cerca de 3,3; (d) cerca de 3,75.\n\nDivergência com a premissa: nenhum arquivo lido chama GET /me/player/queue. As rotas do ciclo são currently-playing, /me/player, recently-played e /me/player/devices (duas vezes).",
+   "tabela_de_taxas": "Conta: requisições = taxa × tempo. A coluna \"8 h\" supõe uso só enquanto se ouve música; a coluna \"24 h\" supõe o app ligado o dia todo.\n\nTaxa | intervalo | por 30 s | por minuto | por hora | 8 h | 24 h\n1 req/s | 1 s | 30 | 60 | 3.600 | 28.800 | 86.400\n0,5 req/s | 2 s | 15 | 30 | 1.800 | 14.400 | 43.200\n0,2 req/s | 5 s | 6 | 12 | 720 | 5.760 | 17.280\n0,1 req/s | 10 s | 3 | 6 | 360 | 2.880 | 8.640\n\nCódigo atual. Os tetos supõem ciclo de duração zero; entre parênteses, a estimativa com 100 ms por requisição.\n- (a) Tocando: até 1 req/s, o que dá até 30 por 30 s, 60 por minuto, 3.600 por hora e 86.400 em 24 h (com latência, cerca de 0,91 req/s: 27, 55, 3.270 e 78.500). Fica na linha de 1 req/s, 10 vezes a de 0,1 req/s.\n- (b) Sem música, com histórico: até 3 req/s, o que dá até 90 por 30 s, 180 por minuto e 10.800 por hora (cerca de 2,3 req/s).\n- (c) Sem histórico, com dispositivo, e também com 429 ou 401: até 5 req/s, o que dá até 150 por 30 s, 300 por minuto e 18.000 por hora (cerca de 3,3 req/s).\n- (d) Sem dispositivo: até 6 req/s, o que dá até 180 por 30 s, 360 por minuto e 21.600 por hora (cerca de 3,75 req/s).\n\nComparação com a cota relatada por terceiros. A Spotify não publica esse valor. Os relatos vão de cerca de 17 mil por dia, inferidos do uc-intg-spotify (https://github.com/mase1981/uc-intg-spotify/pull/19), a 25 a 28 mil por dia, estimativa do LoupixDeck (https://github.com/RadiatorTwo/LoupixDeck.Plugin.SpotifyPremium/issues/12). Os dois foram consultados em 05/12/2026 e têm confiança baixa. As contas abaixo supõem que todas as rotas caem no mesmo bucket, o que não é publicado.\n- 1 req/s esgota 17 mil em cerca de 4 h 43 min e 28 mil em cerca de 7 h 47 min. O caso (a), a cerca de 0,91 req/s, levaria de 5 h 12 min a 8 h 33 min. Em 8 h de uso (28.800), passa de toda a faixa.\n- 0,5 req/s esgota a cota em 9 h 27 min a 15 h 33 min. Em 8 h de uso (14.400), fica só cerca de 15% abaixo de 17 mil.\n- 0,2 req/s por 24 h (17.280) é o ritmo com que o uc-intg-spotify esgotava a cota todo dia. Em 8 h (5.760), fica em cerca de 34% de 17 mil.\n- 0,1 req/s por 24 h (8.640) fica em cerca de 51% de 17 mil; em 8 h (2.880), em cerca de 17%.\n- Casos (c), (d) e com 429: a 5 req/s, 17 mil acabam em cerca de 57 min e 28 mil em cerca de 1 h 33 min. A cerca de 3,3 req/s, levaria de 1 h 25 min a 2 h 20 min.\n- Referências diretas: o LoupixDeck esgotou a cota a cerca de 0,35 req/s e rodou 40 h sem 429 a cerca de 0,033 req/s (1 requisição a cada 30 s).\n\nJanela de 30 s: não há valor oficial nem medição datada de terceiros para os endpoints do player. O caso (a) fica abaixo de 30 por janela; os casos (c) e (d) chegam a 150 e 180. O número de segunda mão de 180 por minuto, ou 90 por 30 s, seria ultrapassado nesses casos (https://community.spotify.com/t5/Spotify-for-Developers/Web-API-ratelimit/td-p/5330410, sem data, consulta em 05/12/2026, confiança baixa). Mesmo assim, ele não serve de referência segura.",
+   "recomendacao_polling": "Todos os números desta seção são estimativas, baseadas nos relatos de terceiros e no código. Não são regras da Spotify. Oficiais são só o 429, o Retry-After em segundos no limite de taxa, o reason QUOTA_EXCEEDED na cota e a orientação de usar backoff.\n\nFrequência (estimativa):\n- Música tocando:\n  - 1 GET currently-playing a cada 10 s (0,1 req/s), com jitter de ±10% (de 9 a 11 s).\n  - Mais 1 consulta agendada para cerca de 1 s depois do fim previsto da faixa (duration_ms − progress_ms).\n  - Entre as consultas, o progresso precisa avançar localmente (progress_ms mais o tempo decorrido) para a letra seguir sincronizada. Não conferi se o sync_engine já faz isso.\n  - Pulos e avanços feitos no Spotify aparecem em até 10 s. Se isso incomodar, use 5 s só com a janela visível em primeiro plano.\n  - Esse ritmo coincide com a correção do uc-intg-spotify (10 s tocando, 60 s parado), relato não verificado.\n- Pausado ou nada tocando: 1 consulta a cada 30 s; depois de 5 min, a cada 60 s.\n- Janela minimizada ou oculta: a cada 60 a 120 s, ou parar.\n- Consumo previsto com 1 usuário:\n  - 8 h tocando e 16 h parado dão cerca de 2.900, mais 140 consultas de fim de faixa, mais 960: cerca de 4.000 req/dia, ou 23% de 17 mil.\n  - 24 h tocando dão cerca de 9.000, acima do teto interno abaixo, que então reduz o ritmo.\n- Teto interno:\n  - Contar as próprias requisições em 24 h móveis e manter a conta abaixo de cerca de 8.000. Esse valor fica abaixo até da leitura mais pessimista do uc-intg-spotify, de cerca de 8,5 mil por bucket.\n  - Ao passar de 80%, cair para 30 s.\n  - O teto vale para a soma de todos os usuários. Com 5 usuários, são cerca de 1.600 por usuário por dia, o que pede cerca de 30 s tocando e 120 s parado.\n- Por que não 1 req/s: o código atual, no caso (a), já faz cerca de 0,9 req/s e esgotaria a cota relatada em 5 a 9 h. O LoupixDeck esgotou a cota a cerca de 0,35 req/s.\n\nBackoff:\n1. Em todo 429, ler o header Retry-After (em segundos) e o campo error.reason do corpo JSON. Depois de um 429, 401 ou 5xx, não passar para as outras rotas: no máximo 1 requisição por ciclo em erro.\n2. Com reason QUOTA_EXCEEDED:\n   - Parar todas as chamadas à Web API (loop, atalhos e fallbacks) até o fim do Retry-After, mais um jitter de 0 a 60 s.\n   - Gravar em disco até quando vai o bloqueio, para valer mesmo depois de reiniciar o app, e mostrar na tela a hora de retorno.\n   - Sem Retry-After, esperar 1 h; se o bloqueio se repetir, dobrar a espera até no máximo 24 h.\n   - Não insistir durante o bloqueio. Os relatos divergem sobre se insistir prolonga o bloqueio.\n3. 429 sem QUOTA_EXCEEDED: presumivelmente é a janela de 30 s, mas isso é convenção de desenvolvedores, não está documentado.\n   - Esperar o Retry-After multiplicado por (1 + um aleatório entre 0 e 0,2).\n   - Sem Retry-After, esperar 30 s (uma janela) e dobrar até 5 min, com o mesmo jitter.\n   - Depois, voltar em degraus: 30 s por alguns minutos, e então 10 s.\n4. 5xx e falha de rede: backoff exponencial com jitter, de 5 s até 5 min.\n5. 401: renovar o token uma vez e repetir a chamada uma vez. Se a renovação falhar, backoff de 30 s até 10 min, nunca 1 POST por ciclo.\nO jitter importa porque até 5 usuários do LetrasPIP dividem o mesmo limite do app e a mesma cota da conta. Sem ele, todas as instâncias voltam no mesmo segundo depois de um reset.\n\nAjustes no código que reduzem o consumo (sugestões):\n- Remover as chamadas de diagnóstico (os 2 GET /devices e o currently-playing com User-Agent Mozilla). O pior caso cai de 6 para 3 requisições por ciclo.\n- Chamar recently-played uma vez ao entrar no estado 'nada tocando', não a cada ciclo. O /me/player como alternativa ao currently-playing provavelmente é redundante (não verificado).\n- Tirar a chamada à API dos atalhos de ajuste (setas). Em R e Ctrl+L, usar debounce de pelo menos 2 s.\n- Tratar episódio de podcast e item nulo sem passar para as estratégias seguintes.\n- Corrigir o retorno antecipado do 401 (spotify.rs, linhas 244 a 248) e gravar obtained_at junto com o token.",
+   "protocolo_medicao": "Objetivo: medir quanto o LetrasPIP gasta de verdade e conferir se a frequência escolhida cabe na cota, sem provocar 429. Quem executa é o dono, com a própria conta. O agente não usa credenciais nem chama a API.\n\n1. Instrumentar antes de medir. Criar um log local que registre, para cada requisição, hora UTC, rota, status, duração, header retry-after e error.reason, nunca o token. Separar os POST de accounts.spotify.com. Agregar por 30 s, por hora e por 24 h. A coluna de duração mede o ciclo real, que hoje é só estimado.\n2. Conferir que nenhum outro app em modo de desenvolvimento da mesma conta está rodando. Ele gastaria a mesma cota e confundiria a medição.\n3. Fazer uma sessão curta com o código atual.\n   - 30 a 60 min ouvindo música (caso a), o que dá cerca de 1.600 a 3.300 requisições.\n   - De preferência depois de algumas horas sem usar o app.\n   - Fechar o app ao parar a música. Os casos (b), (c) e (d) gastam de 3 a 6 requisições por ciclo.\n   - Encerrar se o contador de 24 h passar de cerca de 5.000, que é cerca de 30% do menor ponto relatado (margem estimada).\n4. Comparar com o painel.\n   - O dono abre a página do app no Developer Dashboard e anota o gráfico de volume de requisições no mesmo intervalo. O gráfico é descrito em https://developer.spotify.com/documentation/web-api/concepts/rate-limits (consulta em 05/12/2026), mas não foi conferido no painel.\n   - Se o painel bater com o log, ele serve para acompanhar o consumo diário. A diferença entre os dois mostra se as renovações de token entram na conta.\n   - Se o painel não mostrar saldo de cota, como relata um usuário do fórum, isso fica registrado.\n5. Registrar 429 sem provocar.\n   - Se aparecer algum 429 em uso normal, anotar hora, rota, reason, Retry-After e quantas requisições houve nos 30 s, na hora e nas 24 h anteriores, e respeitar a espera.\n   - Com QUOTA_EXCEEDED, parar tudo e anotar quando o bloqueio termina. Isso dá o horário de reset da conta. Nos relatos, foi cerca de 13:12 UTC numa conta e de 16:04 a 16:10 UTC em outras.\n6. Acompanhar a política nova. Depois de aplicá-la (10 s tocando, 30 a 60 s parado), acompanhar 2 a 3 dias de uso normal, comparando o total diário do log com o painel e mantendo esse total abaixo do teto interno.\n\nPor que não testar até o 429 aparecer:\n- A cota é da conta de desenvolvedor, compartilhada por todos os apps em modo de desenvolvimento dela e por todos os usuários. Estourá-la de propósito derruba o LetrasPIP e os outros apps por horas. Os relatos mostram Retry-After de 1,5 h a cerca de 19 h e um bloqueio de cerca de 22 h.\n- Os Termos proíbem 'excessive service calls that are not strictly required' (item IV.2.d.ii). Também permitem que a Spotify limite ou interrompa o uso sem aviso (VI.2) e monitore o uso (VI.4). Um teste de carga não é necessário ao funcionamento do app.\n- O resultado não serviria. Os limites são 'subject to change', os buckets não são publicados e a Spotify já ajustou limites sem aviso. Um 429 só mostra que o limite foi ultrapassado, não qual é o valor. Além disso, a janela de 30 s, a cota diária e o uso de outros apps se misturam.\n- Há relatos (sem data, confiança baixa) de bloqueios que se estenderam quando o app insistiu.\n- As regras desta tarefa proíbem provocar 429.",
+   "lacunas": [
+    "Nenhum valor oficial. A Spotify não publica número para a janela de 30 s nem para a cota do modo de desenvolvimento. Também não publica o período, o horário de reset, a lista de buckets nem se o 429 de cota traz Retry-After. Assim, não se sabe se currently-playing, /me/player, recently-played e /devices dividem o mesmo limite. Pelos relatos de terceiros, o 429 de cota traz Retry-After, com valores de horas (spotify-companion, 23/10/2026).",
+    "O tamanho da cota só aparece em relatos que não batem entre si. Do uc-intg-spotify (não verificado) se infere cerca de 17 mil por dia, ou cerca de 8,5 mil por bucket se as duas rotas não dividirem o mesmo bucket. O LoupixDeck estima 25 a 28 mil por dia, mas nunca mediu, e os dados do próprio autor de 20/10/2026 contradizem a estimativa. Os resets observados também divergem: cerca de 13:12 UTC no LoupixDeck e de 16:04 a 16:10 UTC no uc-intg-spotify e no caso Venuvo. Isso sugere reset por conta, e não um horário global (inferência de confiança baixa).",
+    "Janela de 30 s no player: nenhum relato datado mede o limiar do 429 sem QUOTA_EXCEEDED em currently-playing, /me/player ou /queue. Os números de 180/min, 20 req/s e 3 req/s vêm de posts sem data e de outros endpoints. Também não há relato com números para /me/player/queue nem para currently-playing sozinho.",
+    "Fórum da Spotify Community: as postagens capturadas não mostram data, exceto o post de 16/07/2026, datado pelos metadados. Por isso, os relatos de Inzanity, do tópico 'Low number of requests…', do tópico 'Web API ratelimit', de nylocx e de Venuvo ficaram com confiança baixa e sem verificação dedicada. A fala de LambertSpot ('tweaked the limits and quotas, made them less restrictive') não tem data, número nem selo de funcionário visível, mas indica que a Spotify muda limites sem aviso.",
+    "O Developer Dashboard não foi aberto, porque exige o login do dono. Não se sabe se o gráfico de volume ainda existe nem se mostra o consumo da cota. Um usuário do fórum, em post sem data, diz que o painel mostra 'Development Mode but no numeric request allowance'.",
+    "Código: a latência e a duração real do ciclo não foram medidas, então as taxas são tetos. A busca por /me/player/queue não pega URLs montadas em partes. O cache de token do Spotipy não foi aberto, porque contém credencial. Não se sabe se os POST em accounts.spotify.com/api/token contam no limite da Web API. A premissa do pedido, de que o app consulta /queue, não bate com o commit 532ef8c.",
+    "Trilhas sem resultado: nenhuma. A lista veio vazia, e as trilhas oficial-cotas, comunidade, mudanças e código retornaram achados. Mesmo assim, por limite de consultas, ficaram sem leitura direta: o post de abril de 2025 sobre os critérios da cota estendida, o post de fevereiro de 2025 e o tópico 'February 2026 Spotify for Developers update: thread'. O tópico 7559905, sobre /v1/search bloqueado, e o post de 18/06/2026 sobre refresh token só foram vistos em resumo de busca. O índice do blog retornou 404.",
+    "Pontos sem confirmação: se a cota estendida também tem cota; a data de vigência da mudança de julho de 2026, da qual só se conhece a publicação, em 23/07/2026; e a expiração do refresh token em 6 meses, desde 18/06/2026 para apps novos e 20/07/2026 para os existentes. Essa expiração foi vista só em resumo de busca (https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration, 05/12/2026). Não é limite de taxa, mas um token vencido (400 invalid_grant) pareceria falha de polling."
+   ]
+  }
+ }
+}
