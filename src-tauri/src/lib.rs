@@ -4,16 +4,17 @@ mod sync_engine;
 mod cache;
 mod config;
 mod types;
-mod offset_manager;
 
 use tauri::{Manager, State};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::info;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::config::AppConfig;
 use crate::spotify::SpotifyClient;
 use crate::sync_engine::SyncEngine;
-use crate::offset_manager::OffsetManager;
 use crate::types::{Result, LyricsData, SyncState, AppError};
 
 #[tauri::command]
@@ -66,16 +67,12 @@ async fn get_sync_state(state: tauri::State<'_, AppState>) -> Result<SyncState> 
 }
 
 #[tauri::command]
-async fn adjust_offset(track_id: String, offset_delta: i32, state: tauri::State<'_, AppState>) -> Result<()> {
+async fn adjust_offset(track_id: String, offset_delta: i32, state: tauri::State<'_, AppState>) -> Result<i32> {
     info!("🎯 TAURI COMMAND: adjust_offset called - track: {}, delta: {}ms", track_id, offset_delta);
-    
-    let current_offset = state.offset_manager.get_global_offset(&track_id).await;
-    let new_offset = current_offset + offset_delta;
-    
-    state.offset_manager.set_global_offset(&track_id, new_offset).await?;
-    
-    info!("✅ Global offset adjusted: {} -> {}ms", current_offset, new_offset);
-    Ok(())
+
+    // Único dono do ajuste: o sync_engine (estado + cache em disco + recálculo da linha).
+    let mut sync_engine = state.sync_engine.lock().await;
+    sync_engine.adjust_offset(offset_delta).await
 }
 
 #[tauri::command]
@@ -91,12 +88,156 @@ async fn force_refresh_token(state: tauri::State<'_, AppState>) -> Result<()> {
 
 
 
+#[derive(Serialize)]
+struct AppConfigView {
+    client_id: String,
+    redirect_uri: String,
+    has_secret: bool,
+    configured: bool,
+}
+
+#[derive(Serialize)]
+struct AuthStatus {
+    configured: bool,
+    authenticated: bool,
+    login_in_progress: bool,
+}
+
+fn config_error(e: impl std::fmt::Display) -> AppError {
+    AppError::Config(e.to_string())
+}
+
+/// Roda o login do Spotify em segundo plano. Não segura o lock do cliente durante a espera
+/// do navegador, então as outras consultas continuam respondendo.
+fn start_login(state: &AppState) -> Result<()> {
+    let cfg = AppConfig::load().map_err(config_error)?;
+    if !cfg.is_configured() {
+        return Err(AppError::Config("Client ID do Spotify não configurado".to_string()));
+    }
+    if state.login_in_progress.swap(true, Ordering::SeqCst) {
+        info!("Login do Spotify já está em andamento");
+        return Ok(());
+    }
+
+    let spotify = state.spotify.clone();
+    let in_progress = state.login_in_progress.clone();
+    let authenticated = state.authenticated.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut client = SpotifyClient::new();
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(300),
+            client.initialize(),
+        )
+        .await;
+        match outcome {
+            Ok(Ok(())) => info!("Login do Spotify concluído"),
+            Ok(Err(e)) => info!("Login do Spotify falhou: {}", e),
+            Err(_) => info!("Login do Spotify expirou (5 min sem autorização)"),
+        }
+        authenticated.store(client.is_authenticated(), Ordering::SeqCst);
+        *spotify.lock().await = client;
+        in_progress.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_app_config() -> Result<AppConfigView> {
+    let cfg = AppConfig::load().map_err(config_error)?;
+    let secret = cfg.spotify.client_secret.trim();
+    Ok(AppConfigView {
+        client_id: if cfg.is_configured() { cfg.spotify.client_id.clone() } else { String::new() },
+        redirect_uri: cfg.spotify.redirect_uri.clone(),
+        has_secret: !secret.is_empty() && !secret.starts_with("your_"),
+        configured: cfg.is_configured(),
+    })
+}
+
+#[tauri::command]
+async fn save_app_config(
+    client_id: String,
+    client_secret: Option<String>,
+    redirect_uri: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<()> {
+    let new_id = client_id.trim().to_string();
+    let redirect = redirect_uri.trim().to_string();
+
+    if new_id.is_empty() {
+        return Err(AppError::Config("Informe o Client ID".to_string()));
+    }
+    // Spotify aceita http só em loopback, com 127.0.0.1 (não localhost)
+    if !redirect.starts_with("http://127.0.0.1:") && !redirect.starts_with("http://127.0.0.1/") {
+        return Err(AppError::Config(
+            "A URL de retorno precisa ser http://127.0.0.1:PORTA/callback".to_string(),
+        ));
+    }
+
+    let mut cfg = AppConfig::load().map_err(config_error)?;
+
+    // Token salvo pertence ao app antigo: apaga para forçar um novo login.
+    if new_id != cfg.spotify.client_id {
+        if let Ok(dir) = AppConfig::data_dir() {
+            let _ = std::fs::remove_file(dir.join("spotify_token.json"));
+        }
+        state.authenticated.store(false, Ordering::SeqCst);
+    }
+
+    cfg.spotify.client_id = new_id;
+    cfg.spotify.redirect_uri = redirect;
+    if let Some(secret) = client_secret {
+        let secret = secret.trim();
+        if !secret.is_empty() {
+            cfg.spotify.client_secret = secret.to_string();
+        }
+    }
+    cfg.save().map_err(config_error)?;
+    info!("Configuração do Spotify salva");
+
+    start_login(&state)
+}
+
+const LYRICS_PRESETS: [&str; 3] = ["pequeno", "medio", "grande"];
+
+#[tauri::command]
+async fn get_ui_preset() -> Result<String> {
+    let cfg = AppConfig::load().map_err(config_error)?;
+    Ok(cfg.ui.lyrics_preset)
+}
+
+#[tauri::command]
+async fn set_ui_preset(preset: String) -> Result<()> {
+    if !LYRICS_PRESETS.contains(&preset.as_str()) {
+        return Err(AppError::Config(format!("Preset desconhecido: {}", preset)));
+    }
+    let mut cfg = AppConfig::load().map_err(config_error)?;
+    cfg.ui.lyrics_preset = preset;
+    cfg.save().map_err(config_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn start_spotify_login(state: tauri::State<'_, AppState>) -> Result<()> {
+    start_login(&state)
+}
+
+#[tauri::command]
+async fn get_auth_status(state: tauri::State<'_, AppState>) -> Result<AuthStatus> {
+    let cfg = AppConfig::load().map_err(config_error)?;
+    Ok(AuthStatus {
+        configured: cfg.is_configured(),
+        authenticated: state.authenticated.load(Ordering::SeqCst),
+        login_in_progress: state.login_in_progress.load(Ordering::SeqCst),
+    })
+}
+
 // App State
 #[derive(Clone)]
 struct AppState {
     spotify: Arc<Mutex<SpotifyClient>>,
     sync_engine: Arc<Mutex<SyncEngine>>,
-    offset_manager: Arc<OffsetManager>,
+    authenticated: Arc<AtomicBool>,
+    login_in_progress: Arc<AtomicBool>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -112,40 +253,31 @@ pub fn run() {
         .setup(|app| {
             let spotify_client = SpotifyClient::new();
             let sync_engine = SyncEngine::new().with_app_handle(app.handle().clone());
-            
-            let cache_dir = app.path().app_cache_dir().unwrap_or_else(|_| {
-                std::env::current_dir().unwrap().join("cache")
-            });
-            let offset_manager = OffsetManager::new(cache_dir);
 
             let app_state = AppState {
                 spotify: Arc::new(Mutex::new(spotify_client)),
                 sync_engine: Arc::new(Mutex::new(sync_engine)),
-                offset_manager: Arc::new(offset_manager),
+                authenticated: Arc::new(AtomicBool::new(false)),
+                login_in_progress: Arc::new(AtomicBool::new(false)),
             };
 
             app.manage(app_state.clone());
 
-            let offset_manager_clone = app_state.offset_manager.clone();
+            // Carrega do disco os ajustes salvos (antes isso nunca rodava e os ajustes se perdiam).
+            let sync_engine_clone = app_state.sync_engine.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = offset_manager_clone.initialize().await {
-                    info!("Offset manager initialization failed: {}", e);
+                let sync_engine = sync_engine_clone.lock().await;
+                if let Err(e) = sync_engine.initialize().await {
+                    info!("Sync engine initialization failed: {}", e);
                 } else {
-                    info!("Offset manager initialized successfully");
+                    info!("Sync engine initialized successfully");
                 }
             });
 
-            let spotify_clone = app_state.spotify.clone();
-            tauri::async_runtime::spawn(async move {
-                let mut spotify = spotify_clone.lock().await;
-                if let Err(e) = spotify.initialize().await {
-                    info!("Spotify initialization failed: {}", e);
-                } else {
-                    info!("Spotify initialized successfully");
-                    drop(spotify);
-                    info!("Backend initialized - frontend will handle polling");
-                }
-            });
+            // Só tenta login se houver Client ID configurado (sem ele o navegador abria com o valor de exemplo)
+            if let Err(e) = start_login(&app_state) {
+                info!("Login do Spotify não iniciado: {}", e);
+            }
 
             info!("LetrasPIP initialized successfully");
             
@@ -212,7 +344,13 @@ pub fn run() {
             adjust_offset,
             reset_offset,
             get_sync_state,
-            force_refresh_token
+            force_refresh_token,
+            get_app_config,
+            save_app_config,
+            start_spotify_login,
+            get_auth_status,
+            get_ui_preset,
+            set_ui_preset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

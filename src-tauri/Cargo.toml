@@ -18,7 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 cfg-if = "1.0"
 cocoa = { version = "0.24", optional = true }
 gtk = { version = "0.10", package = "gtk4", optional = true }

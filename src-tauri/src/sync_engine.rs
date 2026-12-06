@@ -65,16 +65,7 @@ impl SyncEngine {
     }
 
     fn emit_event<T: serde::Serialize + Clone>(&self, event: &str, payload: T) {
-        if let Some(ref app) = self.app_handle {
-            info!("🔔 Emitting event: {}", event);
-            if let Err(e) = app.emit(event, payload) {
-                warn!("❌ Failed to emit event '{}': {}", event, e);
-            } else {
-                info!("✅ Event '{}' emitted successfully", event);
-            }
-        } else {
-            warn!("❌ No app handle available to emit event '{}'", event);
-        }
+        emit_app_event(self.app_handle.as_ref(), event, payload);
     }
 
     pub async fn initialize(&self) -> Result<()> {
@@ -114,8 +105,8 @@ impl SyncEngine {
 
             drop(state); // Release the write lock
 
-            // Fetch lyrics for the new track
-            self.fetch_and_cache_lyrics(&track.artist, &track.name).await?;
+            // Fetch lyrics in background so the caller does not wait on the network
+            self.spawn_fetch_lyrics(track.id.clone(), track.artist.clone(), track.name.clone());
         } else {
             // Update existing track info (progress, play state, etc.)
             state.current_track = Some(track.clone());
@@ -311,53 +302,34 @@ impl SyncEngine {
         }
     }
 
-    async fn fetch_and_cache_lyrics(&self, artist: &str, title: &str) -> Result<()> {
-        // This is a non-mutable version for internal use
-        // Check cache first
-        if let Some(cached_lyrics) = self.cache.get_lyrics(artist, title).await {
-            info!("Lyrics found in cache for {} - {}", artist, title);
+    fn spawn_fetch_lyrics(&self, track_id: String, artist: String, title: String) {
+        let cache = self.cache.clone();
+        let lyrics_client = self.lyrics_client.clone();
+        let state = self.state.clone();
+        let app_handle = self.app_handle.clone();
 
-            let mut state = self.state.write().await;
-            state.lyrics = Some(cached_lyrics.clone());
+        tauri::async_runtime::spawn(async move {
+            let lyrics = match lookup_lyrics(&cache, &lyrics_client, &artist, &title).await {
+                Ok(Some(lyrics)) => lyrics,
+                Ok(None) => return,
+                Err(e) => {
+                    warn!("Error fetching lyrics for {} - {}: {}", artist, title, e);
+                    return;
+                }
+            };
+
+            let mut state = state.write().await;
+            // Discard lyrics that arrived after the user already moved to another track
+            if state.current_track.as_ref().map(|t| t.id.as_str()) != Some(track_id.as_str()) {
+                debug!("Track changed before lyrics arrived, discarding lyrics for {} - {}", artist, title);
+                return;
+            }
+            state.lyrics = Some(lyrics.clone());
             state.current_block_index = -1;
             drop(state);
 
-            // Emit lyrics found event for cached lyrics too!
-            self.emit_event("lyrics_found", &cached_lyrics);
-
-            return Ok(());
-        }
-
-        // Fetch from LRCLIB
-        match self.lyrics_client.search_lyrics(artist, title).await {
-            Ok(Some(lyrics)) => {
-                info!("Lyrics fetched from LRCLIB for {} - {} ({})", artist, title, lyrics.source);
-
-                // Cache the lyrics
-                if let Err(e) = self.cache.store_lyrics(artist, title, lyrics.clone()).await {
-                    warn!("Failed to cache lyrics: {}", e);
-                }
-
-                // Update state and emit event
-                let mut state = self.state.write().await;
-                state.lyrics = Some(lyrics.clone());
-                state.current_block_index = -1;
-                drop(state);
-
-                // Emit lyrics found event
-                self.emit_event("lyrics_found", &lyrics);
-
-                Ok(())
-            }
-            Ok(None) => {
-                warn!("No lyrics found for {} - {}", artist, title);
-                Ok(())
-            }
-            Err(e) => {
-                warn!("Error fetching lyrics for {} - {}: {}", artist, title, e);
-                Err(e)
-            }
-        }
+            emit_app_event(app_handle.as_ref(), "lyrics_found", &lyrics);
+        });
     }
 
     fn find_current_block_index(&self, blocks: &[crate::types::LyricsBlock], progress_ms: u64) -> i32 {
@@ -389,5 +361,43 @@ impl SyncEngine {
     // Public access to cache for clearing operations
     pub fn get_cache(&self) -> &Arc<CacheManager> {
         &self.cache
+    }
+}
+
+// Cache first, then LRCLIB (stores the result in the cache)
+async fn lookup_lyrics(cache: &CacheManager, lyrics_client: &LyricsClient, artist: &str, title: &str) -> Result<Option<LyricsData>> {
+    if let Some(cached_lyrics) = cache.get_lyrics(artist, title).await {
+        info!("Lyrics found in cache for {} - {}", artist, title);
+        return Ok(Some(cached_lyrics));
+    }
+
+    match lyrics_client.search_lyrics(artist, title).await {
+        Ok(Some(lyrics)) => {
+            info!("Lyrics fetched from LRCLIB for {} - {} ({})", artist, title, lyrics.source);
+
+            if let Err(e) = cache.store_lyrics(artist, title, lyrics.clone()).await {
+                warn!("Failed to cache lyrics: {}", e);
+            }
+
+            Ok(Some(lyrics))
+        }
+        Ok(None) => {
+            warn!("No lyrics found for {} - {}", artist, title);
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn emit_app_event<T: serde::Serialize + Clone>(app_handle: Option<&AppHandle>, event: &str, payload: T) {
+    if let Some(app) = app_handle {
+        info!("🔔 Emitting event: {}", event);
+        if let Err(e) = app.emit(event, payload) {
+            warn!("❌ Failed to emit event '{}': {}", event, e);
+        } else {
+            info!("✅ Event '{}' emitted successfully", event);
+        }
+    } else {
+        warn!("❌ No app handle available to emit event '{}'", event);
     }
 }

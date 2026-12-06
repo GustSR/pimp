@@ -33,6 +33,13 @@ pub struct UiConfig {
     pub theme: String,
     pub window_position: Option<(i32, i32)>,
     pub window_size: Option<(u32, u32)>,
+    /// Preset de tamanho da janela e da letra: "pequeno", "medio" ou "grande"
+    #[serde(default = "default_lyrics_preset")]
+    pub lyrics_preset: String,
+}
+
+pub fn default_lyrics_preset() -> String {
+    "medio".to_string()
 }
 
 impl Default for AppConfig {
@@ -46,7 +53,7 @@ impl Default for AppConfig {
                     .or_else(|_| std::env::var("SPOTIFY_CLIENT_SECRET"))
                     .unwrap_or_else(|_| "your_client_secret".to_string()),
                 redirect_uri: std::env::var("VITE_SPOTIFY_REDIRECT_URI")
-                    .unwrap_or_else(|_| "http://localhost:8080/callback".to_string()),
+                    .unwrap_or_else(|_| "http://127.0.0.1:8080/callback".to_string()),
                 polling_interval_ms: 100,
             },
             lyrics: LyricsConfig {
@@ -60,12 +67,19 @@ impl Default for AppConfig {
                 theme: "dark".to_string(),
                 window_position: None,
                 window_size: Some((800, 600)),
+                lyrics_preset: default_lyrics_preset(),
             },
         }
     }
 }
 
 impl AppConfig {
+    /// Há um Client ID de verdade? (o valor de exemplo "your_client_id" não conta)
+    pub fn is_configured(&self) -> bool {
+        let id = self.spotify.client_id.trim();
+        !id.is_empty() && !id.starts_with("your_")
+    }
+
     pub fn load() -> Result<Self> {
         let config_path = Self::config_path()?;
 

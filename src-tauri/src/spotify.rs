@@ -99,6 +99,10 @@ impl SpotifyClient {
         }
     }
 
+    pub fn is_authenticated(&self) -> bool {
+        self.token.is_some()
+    }
+
     pub async fn initialize(&mut self) -> Result<()> {
         info!("Initializing Enhanced Spotify client...");
 
@@ -594,11 +598,16 @@ impl SpotifyClient {
                 }
             });
 
-        let server = warp::serve(callback).run(([127, 0, 0, 1], 8888));
+        // A porta vem do redirect_uri configurado (padrão 8080)
+        let port = Url::parse(&self.config.spotify.redirect_uri)
+            .ok()
+            .and_then(|u| u.port())
+            .unwrap_or(8080);
+        let server = warp::serve(callback).run(([127, 0, 0, 1], port));
 
         tokio::spawn(server);
 
-        info!("Callback server started on http://127.0.0.1:8888/callback");
+        info!("Callback server started on http://127.0.0.1:{}/callback", port);
         info!("Waiting for authorization...");
 
         let code = rx.await.map_err(|_| AppError::Config("Failed to receive authorization code".to_string()))?;
