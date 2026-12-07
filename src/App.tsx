@@ -126,7 +126,7 @@ function App() {
                   .catch(() => refreshTranslation());
               },
             },
-            { label: 'Configurações', onSelect: () => openSettingsWindow() },
+            { label: 'Configurações', divider: true, onSelect: () => openSettingsWindow() },
             { label: 'Sobre e uso', onSelect: () => openHelpWindow() },
           ]}
         />

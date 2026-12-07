@@ -387,6 +387,14 @@ export function useTauriEvents() {
               setSyncState(syncState);
             }
             
+            // A tradução chega depois da letra: atualiza a tela quando o back tem uma versão traduzida nova
+            const backLyrics = syncState?.lyrics;
+            const backLines = backLyrics?.translation?.lines?.length ?? 0;
+            const screenLines = useAppStore.getState().lyrics?.translation?.lines?.length ?? 0;
+            if (backLyrics && backLines > 0 && backLines !== screenLines) {
+              setLyrics(backLyrics);
+            }
+
             // Check if track changed OR if it's the first time
             if (currentTrack.id !== lastTrackId || lastTrackId === null) {
               console.log('🔄 Track changed:', currentTrack.name, 'by', currentTrack.artist);
