@@ -19,6 +19,7 @@ pub fn http_client() -> reqwest::Client {
 
 /// Linhas por requisição: mantém a resposta curta e fácil de validar.
 const CHUNK: usize = 60;
+const MAX_OUTPUT_TOKENS: u32 = 8192;
 const TARGET_LANG: &str = "português do Brasil";
 
 const SYSTEM_PROMPT: &str = "Você traduz letras de músicas para português do Brasil. \
@@ -77,6 +78,8 @@ async fn translate_chunk(client: &reqwest::Client, cfg: &TranslationConfig, chun
     let input = serde_json::to_string(chunk).map_err(|e| config_error(e.to_string()))?;
     let body = json!({
         "model": cfg.model,
+        // Modelos de raciocínio gastam o limite pensando; sem limite alto a resposta sai vazia
+        "max_tokens": MAX_OUTPUT_TOKENS,
         "temperature": 0.2,
         "messages": [
             { "role": "system", "content": format!("{} Idioma de destino: {}.", SYSTEM_PROMPT, TARGET_LANG) },
@@ -103,6 +106,9 @@ async fn translate_chunk(client: &reqwest::Client, cfg: &TranslationConfig, chun
         .json()
         .await
         .map_err(|e| config_error(format!("Resposta inválida do provedor: {}", e)))?;
+    if value["choices"][0]["finish_reason"].as_str() == Some("length") {
+        return Err(config_error("A resposta da IA foi cortada (limite de tokens). Tente um modelo mais simples."));
+    }
     let content = value["choices"][0]["message"]["content"]
         .as_str()
         .ok_or_else(|| config_error("Resposta do provedor sem texto"))?;
