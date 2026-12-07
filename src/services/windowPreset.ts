@@ -3,9 +3,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 
-export type PresetKey = 'pequeno' | 'medio' | 'grande';
+export type PresetKey = 'minimo' | 'pequeno' | 'medio' | 'grande';
 
 export const PRESETS: Record<PresetKey, { label: string; width: number; height: number; scale: number }> = {
+  minimo: { label: 'Mínimo', width: 420, height: 130, scale: 0.6 },
   pequeno: { label: 'Pequeno', width: 600, height: 180, scale: 0.8 },
   medio: { label: 'Médio', width: 750, height: 220, scale: 1 },
   grande: { label: 'Grande', width: 960, height: 280, scale: 1.3 },

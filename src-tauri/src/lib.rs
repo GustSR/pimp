@@ -198,7 +198,7 @@ async fn save_app_config(
     start_login(&state)
 }
 
-const LYRICS_PRESETS: [&str; 3] = ["pequeno", "medio", "grande"];
+const LYRICS_PRESETS: [&str; 4] = ["minimo", "pequeno", "medio", "grande"];
 
 #[tauri::command]
 async fn get_ui_preset() -> Result<String> {
