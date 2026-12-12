@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { LyricsDisplay } from './components/LyricsDisplay';
 import { ContextMenu } from './components/ContextMenu';
 import { useTauriEvents, useKeyboardShortcuts } from './hooks/useTauri';
@@ -65,6 +66,28 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Status da tradução vindo do back (traduzindo, falhou com motivo, pronto)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    Promise.resolve()
+      .then(() =>
+        listen<{ track_id: string; status: 'translating' | 'failed' | 'done'; message: string | null }>(
+          'translation_status',
+          (event) => {
+            const { status, message } = event.payload;
+            useAppStore.getState().setTranslationStatus(
+              status === 'done' ? null : { status, message },
+            );
+          },
+        ),
+      )
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
   }, []);
 
   // Clear error after 3 seconds

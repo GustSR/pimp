@@ -13,6 +13,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
   const progress = useAppStore(selectProgress);
   const isConnected = useAppStore(selectIsConnected);
   const showTranslation = useAppStore((s) => s.showTranslation);
+  const translationStatus = useAppStore((s) => s.translationStatus);
 
   // LOG AGRESSIVO PARA DEBUG
   console.log('🔍 LyricsDisplay RENDER:', {
@@ -187,6 +188,22 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = () => {
         userSelect: 'none',
                 overflow: 'visible',
       }}>{displayContent.current || 'SEM LETRA'}</div>
+      {showTranslation && !translatedCurrent && translationStatus && (
+        <div style={{
+          color: translationStatus.status === 'failed' ? '#ff8a8a' : '#aaa',
+          fontSize: 'min(calc(13px * var(--lyrics-scale, 1)), 6vh)',
+          opacity: 0.85,
+          width: '100vw',
+          textAlign: 'center',
+          textShadow: '2px 2px 8px #000',
+          pointerEvents: 'none',
+          userSelect: 'none',
+        }}>
+          {translationStatus.status === 'translating'
+            ? 'traduzindo…'
+            : `tradução indisponível${translationStatus.message ? `: ${translationStatus.message}` : ''}`}
+        </div>
+      )}
       {translatedCurrent && (
         <div style={{
           color: '#ddd',

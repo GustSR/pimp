@@ -10,10 +10,22 @@ use lru::LruCache;
 use std::num::NonZeroUsize;
 use tokio::sync::RwLock;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedLyrics {
     data: LyricsData,
     expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredTranslation {
+    lang: String,
+    lines: Vec<String>,
+    /// Só para conferência manual: "artista - título" da primeira vez que foi traduzida.
+    title: String,
+    created_at: DateTime<Utc>,
 }
 
 #[derive(Debug)]
@@ -30,16 +42,19 @@ impl CacheManager {
         std::fs::create_dir_all(&cache_dir)?;
 
         let cache_duration = Duration::hours(config.lyrics.cache_duration_hours as i64);
+        Ok(Self::with_dir(cache_dir, cache_duration))
+    }
 
+    fn with_dir(cache_dir: PathBuf, cache_duration: Duration) -> Self {
         // Memory cache for 50 recent lyrics
         let memory_cache = LruCache::new(NonZeroUsize::new(50).unwrap());
 
-        Ok(Self {
+        Self {
             memory_cache: RwLock::new(memory_cache),
             offset_cache: RwLock::new(HashMap::new()),
             cache_dir,
             cache_duration,
-        })
+        }
     }
 
     pub async fn init(&self) -> Result<()> {
@@ -187,6 +202,69 @@ impl CacheManager {
 
         tokio::fs::write(file_path, content).await?;
         Ok(())
+    }
+
+    // Traduções guardadas pelo conteúdo da letra (pasta própria, sem prazo de validade).
+    // Não são apagadas com a limpeza da letra: traduzir de novo custa tempo e cota.
+    pub fn translations_dir(&self) -> PathBuf {
+        self.cache_dir.join("traducoes")
+    }
+
+    pub async fn get_translation(&self, key: &str) -> Option<Vec<String>> {
+        let path = self.translations_dir().join(format!("{}.json", key));
+        let content = tokio::fs::read_to_string(path).await.ok()?;
+        let stored: StoredTranslation = serde_json::from_str(&content).ok()?;
+        if stored.lines.is_empty() {
+            return None;
+        }
+        Some(stored.lines)
+    }
+
+    pub async fn store_translation(&self, key: &str, lines: &[String], title: &str) -> Result<()> {
+        let dir = self.translations_dir();
+        tokio::fs::create_dir_all(&dir).await?;
+        let stored = StoredTranslation {
+            lang: "pt-BR".to_string(),
+            lines: lines.to_vec(),
+            title: title.to_string(),
+            created_at: Utc::now(),
+        };
+        let content = serde_json::to_string_pretty(&stored)?;
+        tokio::fs::write(dir.join(format!("{}.json", key)), content).await?;
+        Ok(())
+    }
+
+    /// Aproveita as traduções que já estão nos arquivos de letra, inclusive os expirados.
+    /// Assim, o que já foi traduzido antes desta versão não é traduzido de novo.
+    pub async fn import_legacy_translations(&self) -> Result<usize> {
+        if !self.cache_dir.exists() {
+            return Ok(0);
+        }
+        let mut imported = 0;
+        let mut entries = tokio::fs::read_dir(&self.cache_dir).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+            if stem == "offsets" {
+                continue;
+            }
+            let Ok(content) = tokio::fs::read_to_string(&path).await else { continue };
+            let Ok(cached) = serde_json::from_str::<CachedLyrics>(&content) else { continue };
+            let Some(translation) = cached.data.translation.as_ref() else { continue };
+            if cached.data.blocks.is_empty() || translation.lines.len() != cached.data.blocks.len() {
+                continue;
+            }
+            let texts: Vec<String> = cached.data.blocks.iter().map(|b| b.text.clone()).collect();
+            let key = crate::translation::content_key(&texts);
+            if self.get_translation(&key).await.is_none() {
+                self.store_translation(&key, &translation.lines, &stem).await?;
+                imported += 1;
+            }
+        }
+        Ok(imported)
     }
 
     pub async fn clear_lyrics_cache(&self) -> Result<()> {

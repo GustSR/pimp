@@ -44,6 +44,8 @@ interface AppStore {
   // Tradução na tela (só vale se a IA estiver configurada)
   showTranslation: boolean;
   setShowTranslation: (show: boolean) => void;
+  translationStatus: { status: 'translating' | 'failed' | 'done'; message: string | null } | null;
+  setTranslationStatus: (s: AppStore['translationStatus']) => void;
 }
 
 const defaultSettings: AppSettings = {
@@ -104,6 +106,9 @@ export const useAppStore = create<AppStore>()(
 
     showTranslation: false,
     setShowTranslation: (show) => set({ showTranslation: show }),
+
+    translationStatus: null,
+    setTranslationStatus: (translationStatus) => set({ translationStatus }),
   }))
 );
 

@@ -135,9 +135,46 @@ pub fn parse_lines(content: &str, expected: usize) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// Chave da tradução pelo conteúdo da letra, não pelo título.
+/// Mesmo texto, mesma tradução: "Iris", "Iris (Recently Played)" e uma versão remasterizada
+/// compartilham a chave, e a tradução sobrevive mesmo quando a letra expira e é buscada de novo.
+pub fn content_key(lines: &[String]) -> String {
+    let mut text = String::from("pt-BR\n");
+    for line in lines {
+        let normalized = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        text.push_str(&normalized);
+        text.push('\n');
+    }
+    format!("{:016x}", fnv1a64(text.as_bytes()))
+}
+
+/// FNV-1a 64 bits: hash estável entre execuções, sem dependência extra.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_lines;
+    use super::{content_key, parse_lines};
+
+    #[test]
+    fn chave_ignora_espacos_e_caixa() {
+        let a = content_key(&["Oi  mundo".to_string(), "Tchau".to_string()]);
+        let b = content_key(&["oi mundo ".to_string(), "  TCHAU".to_string()]);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn chave_muda_com_o_texto_ou_a_ordem() {
+        let base = content_key(&["um".to_string(), "dois".to_string()]);
+        assert_ne!(base, content_key(&["um".to_string(), "três".to_string()]));
+        assert_ne!(base, content_key(&["dois".to_string(), "um".to_string()]));
+    }
 
     #[test]
     fn aceita_array_puro() {

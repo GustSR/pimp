@@ -71,6 +71,11 @@ impl SyncEngine {
     pub async fn initialize(&self) -> Result<()> {
         info!("Initializing sync engine...");
         self.cache.init().await?;
+        match self.cache.import_legacy_translations().await {
+            Ok(0) => {}
+            Ok(n) => info!("{} tradução(ões) existente(s) aproveitada(s) do cache de letras", n),
+            Err(e) => warn!("Não foi possível importar traduções antigas: {}", e),
+        }
         Ok(())
     }
 
@@ -258,9 +263,21 @@ impl SyncEngine {
     }
 
     pub async fn fetch_lyrics(&mut self, artist: &str, title: &str) -> Result<Option<LyricsData>> {
+        // Se a faixa atual já tem letra no estado (buscada pelo back, possivelmente já traduzida),
+        // não busca de novo: uma segunda busca sobrescreveria a tradução em andamento.
+        {
+            let state = self.state.read().await;
+            if let (Some(track), Some(lyrics)) = (state.current_track.as_ref(), state.lyrics.as_ref()) {
+                if track.artist == artist && track.name == title {
+                    return Ok(Some(lyrics.clone()));
+                }
+            }
+        }
+
         // Check cache first
-        if let Some(cached_lyrics) = self.cache.get_lyrics(artist, title).await {
+        if let Some(mut cached_lyrics) = self.cache.get_lyrics(artist, title).await {
             info!("Lyrics found in cache for {} - {}", artist, title);
+            attach_stored_translation(&self.cache, &mut cached_lyrics).await;
 
             // Update state with cached lyrics
             {
@@ -274,7 +291,8 @@ impl SyncEngine {
 
         // Fetch from LRCLIB
         match self.lyrics_client.search_lyrics(artist, title).await {
-            Ok(Some(lyrics)) => {
+            Ok(Some(mut lyrics)) => {
+                attach_stored_translation(&self.cache, &mut lyrics).await;
                 info!("Lyrics fetched from LRCLIB for {} - {} ({})", artist, title, lyrics.source);
 
                 // Cache the lyrics
@@ -373,15 +391,42 @@ impl SyncEngine {
     }
 }
 
+/// Anexa a tradução guardada pelo conteúdo da letra, se houver. Não chama a IA.
+async fn attach_stored_translation(cache: &CacheManager, lyrics: &mut LyricsData) {
+    if lyrics.blocks.is_empty() {
+        return;
+    }
+    let already = lyrics
+        .translation
+        .as_ref()
+        .map(|t| t.lines.len() == lyrics.blocks.len())
+        .unwrap_or(false);
+    if already {
+        return;
+    }
+    let texts: Vec<String> = lyrics.blocks.iter().map(|b| b.text.clone()).collect();
+    let key = crate::translation::content_key(&texts);
+    if let Some(lines) = cache.get_translation(&key).await {
+        if lines.len() == lyrics.blocks.len() {
+            lyrics.translation = Some(crate::types::Translation {
+                lang: "pt-BR".to_string(),
+                lines,
+            });
+        }
+    }
+}
+
 // Cache first, then LRCLIB (stores the result in the cache)
 async fn lookup_lyrics(cache: &CacheManager, lyrics_client: &LyricsClient, artist: &str, title: &str) -> Result<Option<LyricsData>> {
-    if let Some(cached_lyrics) = cache.get_lyrics(artist, title).await {
+    if let Some(mut cached_lyrics) = cache.get_lyrics(artist, title).await {
         info!("Lyrics found in cache for {} - {}", artist, title);
+        attach_stored_translation(cache, &mut cached_lyrics).await;
         return Ok(Some(cached_lyrics));
     }
 
     match lyrics_client.search_lyrics(artist, title).await {
-        Ok(Some(lyrics)) => {
+        Ok(Some(mut lyrics)) => {
+            attach_stored_translation(cache, &mut lyrics).await;
             info!("Lyrics fetched from LRCLIB for {} - {} ({})", artist, title, lyrics.source);
 
             if let Err(e) = cache.store_lyrics(artist, title, lyrics.clone()).await {
@@ -448,12 +493,52 @@ pub fn spawn_translation(
             )
         };
 
-        let client = crate::translation::http_client();
-        let translated = match crate::translation::translate_lines(&client, &cfg, &lines).await {
-            Ok(v) => v,
-            Err(e) => {
-                warn!("Tradução não feita para {} - {}: {}", artist, title, e);
-                return;
+        emit_translation_status(app_handle.as_ref(), &track_id, "translating", None);
+
+        // Mesmo texto já traduzido antes (qualquer título, versão ou data): reaproveita, sem chamar a IA
+        let key = crate::translation::content_key(&lines);
+        let translated = match cache.get_translation(&key).await.filter(|stored| stored.len() == lines.len()) {
+            Some(stored) => {
+                info!("Tradução reaproveitada do cache para {} - {}", artist, title);
+                stored
+            }
+            None => {
+                let client = crate::translation::http_client();
+                // Tenta de novo com espera crescente: uma falha momentânea do provedor não deixa a música sem tradução
+                const WAITS_SECS: [u64; 3] = [0, 3, 8];
+                let mut result = None;
+                let mut last_error = String::new();
+                for (attempt, wait) in WAITS_SECS.iter().enumerate() {
+                    if *wait > 0 {
+                        tokio::time::sleep(Duration::from_secs(*wait)).await;
+                    }
+                    // Se a faixa mudou enquanto esperava, desiste
+                    if state.read().await.current_track.as_ref().map(|t| t.id.as_str()) != Some(track_id.as_str()) {
+                        return;
+                    }
+                    match crate::translation::translate_lines(&client, &cfg, &lines).await {
+                        Ok(v) => {
+                            result = Some(v);
+                            break;
+                        }
+                        Err(e) => {
+                            last_error = e.to_string();
+                            warn!("Tradução tentativa {} falhou para {} - {}: {}", attempt + 1, artist, title, e);
+                        }
+                    }
+                }
+                match result {
+                    Some(v) => {
+                        if let Err(e) = cache.store_translation(&key, &v, &format!("{} - {}", artist, title)).await {
+                            warn!("Falha ao guardar a tradução no cache: {}", e);
+                        }
+                        v
+                    }
+                    None => {
+                        emit_translation_status(app_handle.as_ref(), &track_id, "failed", Some(last_error));
+                        return;
+                    }
+                }
             }
         };
 
@@ -477,6 +562,16 @@ pub fn spawn_translation(
             warn!("Falha ao salvar tradução no cache: {}", e);
         }
         emit_app_event(app_handle.as_ref(), "lyrics_found", &updated);
+        emit_translation_status(app_handle.as_ref(), &track_id, "done", None);
         info!("Letra traduzida para {} - {}", artist, title);
     });
+}
+
+/// Estado da tradução para a tela: "translating", "failed" (com motivo) ou "done".
+fn emit_translation_status(app_handle: Option<&AppHandle>, track_id: &str, status: &str, message: Option<String>) {
+    emit_app_event(
+        app_handle,
+        "translation_status",
+        serde_json::json!({ "track_id": track_id, "status": status, "message": message }),
+    );
 }
